@@ -28,7 +28,7 @@ export function Connect4Board({
   const goldTrim = skin?.boardBorder ?? '#E2BC4F';
 
   return (
-    <div className="flex w-full max-w-[min(95vw,66vh,510px)] flex-col items-center gap-1.5">
+    <div className="flex w-full max-w-[min(95vw,var(--game-board-max-height),510px)] flex-col items-center gap-1.5">
       {/* Column drop indicators */}
       <div dir="ltr" className="grid w-full grid-cols-7 gap-1.5 px-3 sm:gap-2 sm:px-4">
         {Array.from({ length: C4_COLS }, (_, c) => {

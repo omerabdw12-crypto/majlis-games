@@ -88,7 +88,7 @@ export function ChessBoard({
   const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   return (
-    <div className="relative flex w-full max-w-[min(95vw,calc(100dvh-250px),500px)] flex-col items-center">
+    <div className="relative flex w-full max-w-[min(95vw,var(--game-board-max-height),500px)] flex-col items-center">
       <div
         className="w-full rounded-md p-1.5 sm:p-2"
         style={{

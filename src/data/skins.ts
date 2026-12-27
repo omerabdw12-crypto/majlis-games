@@ -1095,6 +1095,34 @@ function shiftHue(color: string, degrees: number): string {
   ).join('')}`;
 }
 
+function getColorFamily(color: string, hueShift: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return 'ملكي';
+  const value = Number.parseInt(match[1], 16);
+  const red = ((value >> 16) & 255) / 255;
+  const green = ((value >> 8) & 255) / 255;
+  const blue = (value & 255) / 255;
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  const delta = max - min;
+  if (delta === 0) return 'ملكي';
+
+  let hue = max === red
+    ? ((green - blue) / delta) % 6
+    : max === green
+      ? (blue - red) / delta + 2
+      : (red - green) / delta + 4;
+  hue = ((hue * 60 + hueShift) % 360 + 360) % 360;
+  if (hue < 15 || hue >= 345) return 'أحمر';
+  if (hue < 45) return 'برتقالي';
+  if (hue < 70) return 'ذهبي';
+  if (hue < 160) return 'أخضر';
+  if (hue < 200) return 'فيروزي';
+  if (hue < 255) return 'أزرق';
+  if (hue < 300) return 'بنفسجي';
+  return 'وردي';
+}
+
 function makeHundredSkins(gameId: GameId, presets: GameSkin[]): GameSkin[] {
   return Array.from({ length: 100 }, (_, index) => {
     const source = presets[index % presets.length];
@@ -1104,13 +1132,14 @@ function makeHundredSkins(gameId: GameId, presets: GameSkin[]): GameSkin[] {
     const recolor = (color: string | undefined) =>
       color ? shiftHue(color, hue) : undefined;
     const number = index + 1;
+    const colorName = getColorFamily(source.p1Fill, hue);
     return {
       ...source,
       id: `${gameId}_${String(number).padStart(2, '0')}`,
       gameId,
       index: number,
-      name: `${source.name} · ${number}`,
-      subtitle: `توليفة ألوان ثلاثية الأبعاد مولّدة · ${number}`,
+      name: `${source.name} · ${colorName} ${number}`,
+      subtitle: `توليفة ${colorName} ثلاثية الأبعاد · ${number}`,
       free: index < 3,
       boardFrame: recolor(source.boardFrame)!,
       boardBorder: recolor(source.boardBorder)!,
@@ -1152,7 +1181,7 @@ export function getSkinsForGame(gameId: GameId): GameSkin[] {
 
 export function getGameSkinPrice(skin: GameSkin): number {
   if (skin.free) return 0;
-  return Math.round(150 + ((skin.index - 4) * 49_850) / 96);
+  return Math.round(500 + ((skin.index - 4) * 9_500) / 96);
 }
 
 export function getDefaultUnlockedSkinIdsForGame(gameId: GameId): string[] {

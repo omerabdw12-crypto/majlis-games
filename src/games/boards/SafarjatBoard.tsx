@@ -69,7 +69,7 @@ export function SafarjatBoard({
   };
 
   return (
-    <div className="flex w-full max-w-[min(92vw,66vh,460px)] flex-col items-center gap-2.5">
+    <div className="flex w-full max-w-[min(92vw,var(--game-board-max-height),460px)] flex-col items-center gap-2.5">
       <span className="text-xs font-bold text-[#E8CA68]">
         صفّ 3 أحجار في خط مستقيم خارج صف البداية
       </span>

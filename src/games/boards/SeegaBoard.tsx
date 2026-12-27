@@ -128,7 +128,7 @@ export function SeegaBoard({
   const sandDark = skin?.seegaSandDark ?? '#875624';
 
   return (
-    <div className="flex w-full max-w-[min(94vw,66vh,460px)] flex-col items-center gap-3">
+    <div className="flex w-full max-w-[min(94vw,var(--game-board-max-height),460px)] flex-col items-center gap-3">
       {/* Phase mini label */}
       <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#F3D88B]">
         {state.phase === 'place' ? (

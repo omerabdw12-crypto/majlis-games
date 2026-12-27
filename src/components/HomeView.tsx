@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Coins, Gift, Share2, WifiOff } from 'lucide-react';
 import { GAMES_LIST, type GameId } from '../types/games';
-import type { InviteRedemptionResult } from '../utils/storage';
+import type { InviteRedemptionResult, SavedOfflineMatch } from '../utils/storage';
 import { sfx } from '../utils/sound';
 import { BrandLogo, GameEmblem } from './icons/GameEmblems';
 
@@ -11,6 +11,8 @@ interface HomeViewProps {
   onOpenShop: () => void;
   onSelectGame: (gameId: GameId) => void;
   onRedeemInvite: (code: string) => InviteRedemptionResult;
+  savedMatch: SavedOfflineMatch | null;
+  onResumeSavedMatch: () => void;
 }
 
 const SUDANESE_IDS = new Set<GameId>(['seega', 'safarjat', 'kalb_tafar']);
@@ -21,6 +23,8 @@ export function HomeView({
   onOpenShop,
   onSelectGame,
   onRedeemInvite,
+  savedMatch,
+  onResumeSavedMatch,
 }: HomeViewProps) {
   const [shareMessage, setShareMessage] = useState('');
   const [friendCode, setFriendCode] = useState('');
@@ -207,6 +211,25 @@ export function HomeView({
           </div>
         </section>
 
+        {savedMatch && (
+          <button
+            type="button"
+            onClick={() => {
+              sfx.tap();
+              onResumeSavedMatch();
+            }}
+            className="mb-6 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#F5DC84]/55 bg-[#0D3627] px-4 py-3 text-right shadow-lg"
+          >
+            <span>
+              <span className="block text-sm font-extrabold text-[#FFF0B3]">أكمل مباراتك المحفوظة</span>
+              <span className="mt-1 block text-xs font-semibold text-[#C9D6CE]">
+                {GAMES_LIST.find((game) => game.id === savedMatch.gameId)?.name ?? 'لعبتك'} · حُفظت تلقائياً
+              </span>
+            </span>
+            <span className="rounded-xl bg-[#D4AF37] px-4 py-2 text-sm font-black text-[#0A2E20]">استكمال</span>
+          </button>
+        )}
+
         {/* Featured Sudanese Heritage Games — tapping any game opens the Pre-Game Setup flow */}
         <section aria-label="الألعاب السودانية الشعبية" className="mb-6 pt-1">
           <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#E8CA68]">
@@ -231,9 +254,6 @@ export function HomeView({
                   <h2 className="text-sm sm:text-lg font-extrabold text-[#F5EFE0] leading-tight">
                     {game.name}
                   </h2>
-                  <p className="hidden sm:block text-xs font-medium text-[#D2C28F]">
-                    {game.shortTag}
-                  </p>
                 </div>
               </button>
             ))}

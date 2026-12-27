@@ -206,7 +206,7 @@ export function BackgammonBoard({
       {/* Heritage Backgammon Board */}
       <div
         dir="ltr"
-        className="relative grid w-full aspect-[1.45/1] max-h-[58vh] grid-cols-[6fr_0.9fr_6fr] overflow-hidden rounded-2xl border-[3px] shadow-[0_14px_38px_rgba(0,0,0,0.48)]"
+        className="relative grid w-full aspect-[1.45/1] max-h-[var(--game-board-max-height)] grid-cols-[6fr_0.9fr_6fr] overflow-hidden rounded-2xl border-[3px] shadow-[0_14px_38px_rgba(0,0,0,0.48)]"
         style={{
           backgroundColor: theme.boardFelt,
           borderColor: theme.boardBorder,

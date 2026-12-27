@@ -140,6 +140,13 @@ function CornerPlayerDiceBox({
       >
         <DiceCube value={shownFace} rolling={rolling} pipColor={meta.dotColor} />
       </button>
+      <span
+        aria-label={`نتيجة النرد: ${shownFace}`}
+        aria-live={rolling ? 'off' : 'polite'}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FFE89C] bg-[#F5DC84] text-xl font-black leading-none tabular-nums text-[#1A1002] shadow-[0_2px_0_#A67E1C,0_3px_8px_rgba(0,0,0,0.5)] sm:h-9 sm:w-9 sm:text-2xl"
+      >
+        {shownFace}
+      </span>
 
       {/* Player Meta Label beside the Die */}
       <div className="flex min-w-[46px] flex-col gap-0.5 text-right sm:min-w-[58px]">
@@ -355,7 +362,7 @@ export function LudoBoard({
   const pawnFinish = skin?.finish ?? 'classic';
 
   return (
-    <div className="flex w-full max-w-[min(96vw,64dvh,540px)] flex-col items-center justify-center gap-1.5 pb-1 sm:gap-2">
+    <div className="flex w-full max-w-[min(96vw,var(--game-board-max-height),540px)] flex-col items-center justify-center gap-1.5 pb-1 sm:gap-2">
       {/* Top Corners Row (Clockwise opposite corners anchored cleanly above board) */}
       <div dir="ltr" className="flex w-full items-center justify-between gap-2 px-0.5">
         {hasTopLeft ? renderCornerBox(cornerSlots.tl, 'left') : <div className="shrink-0" />}

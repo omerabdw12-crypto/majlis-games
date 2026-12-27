@@ -14,6 +14,13 @@ export function StatsView({ history, onClear }: StatsViewProps) {
   const totalPlayed = history.length;
   const totalWins = history.filter((r) => r.result === 'win' || r.result === 'p1').length;
   const totalDraws = history.filter((r) => r.result === 'draw').length;
+  const rank = totalWins >= 50
+    ? 'سلطان المجلس'
+    : totalWins >= 20
+      ? 'شيخ السيجة'
+      : totalWins >= 5
+        ? 'حريف الحلة'
+        : 'مبتدئ المجلس';
 
   return (
     <div className="min-h-full heritage-surface-pattern pb-24">
@@ -39,6 +46,14 @@ export function StatsView({ history, onClear }: StatsViewProps) {
             </button>
           )}
         </header>
+
+        <section aria-label="لقبك في المجلس" className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/35 bg-gradient-to-l from-[#164733] to-[#0D3627] px-4 py-3">
+          <div>
+            <p className="text-xs font-bold text-[#B6C5BC]">لقبك التراثي</p>
+            <p className="mt-1 text-base font-black text-[#FFF0B3]">{rank}</p>
+          </div>
+          <Trophy className="h-7 w-7 text-[#D4AF37]" aria-hidden="true" />
+        </section>
 
         {/* Compact summary row */}
         <section className="mb-6 grid grid-cols-3 gap-3">

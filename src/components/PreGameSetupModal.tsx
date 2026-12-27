@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Coins, Cpu, Globe, Lock, Play, Users, X } from 'lucide-react';
+import { ArrowRight, Check, Coins, Cpu, Globe, Play, Users, X } from 'lucide-react';
 import {
-  AI_DIFFICULTIES,
   GAME_LEVELS_12,
   GAMES_MAP,
   PIECE_THEMES,
@@ -17,7 +16,6 @@ interface PreGameSetupModalProps {
   gameId: GameId | null;
   coins: number;
   initialStake: number;
-  initialCompletedLevels: number[];
   initialDifficulty: AiDifficulty;
   initialSelectedLevel: number;
   initialLudoPlayerCount: 2 | 3 | 4;
@@ -40,13 +38,7 @@ interface PreGameSetupModalProps {
   }) => void;
 }
 
-type SetupStep = 'mode' | 'ai' | 'players';
-
-const DIFFICULTY_HINTS: Record<AiDifficulty, string> = {
-  easy: 'مناسب للتعلّم واللعب الهادئ',
-  medium: 'تحدٍّ متوازن وممتع',
-  hard: 'تكتيك قوي للاعبين المحترفين',
-};
+type SetupStep = 'mode' | 'ai' | 'ai-settings' | 'players';
 
 const LUDO_COLOR_CHOICES: {
   id: LudoPlayerNum;
@@ -71,7 +63,6 @@ export function PreGameSetupModal({
   gameId,
   coins,
   initialStake,
-  initialCompletedLevels,
   initialDifficulty,
   initialSelectedLevel,
   initialLudoPlayerCount,
@@ -83,10 +74,8 @@ export function PreGameSetupModal({
   onStartGame,
 }: PreGameSetupModalProps) {
   const [step, setStep] = useState<SetupStep>('mode');
-  const [difficulty, setDifficulty] = useState<AiDifficulty>(initialDifficulty);
   const [selectedLevel, setSelectedLevel] = useState(initialSelectedLevel);
   const [selectedStake, setSelectedStake] = useState(initialStake);
-  const [completedLevels, setCompletedLevels] = useState(initialCompletedLevels);
   const [aiTimerEnabled, setAiTimerEnabled] = useState(false);
   const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(initialLudoPlayerCount);
   const [playerColor, setPlayerColor] = useState<LudoPlayerNum>(initialLudoPlayerColor);
@@ -101,26 +90,20 @@ export function PreGameSetupModal({
   useEffect(() => {
     if (gameId) {
       setStep('mode');
-      setDifficulty(initialDifficulty);
       setSelectedLevel(initialSelectedLevel);
       setSelectedStake(initialStake);
-      setCompletedLevels(initialCompletedLevels);
       setAiTimerEnabled(false);
       setPlayerCount(initialLudoPlayerCount);
       setPlayerColor(initialLudoPlayerColor);
       setPlayerNames([initialPlayerName, 'اللاعب الثاني', 'اللاعب الثالث', 'اللاعب الرابع']);
       setPieceThemeId(initialPieceThemeId);
     }
-  }, [gameId, initialDifficulty, initialSelectedLevel, initialStake, initialCompletedLevels, initialLudoPlayerCount, initialLudoPlayerColor, initialPlayerName, initialPieceThemeId]);
+  }, [gameId, initialDifficulty, initialSelectedLevel, initialStake, initialLudoPlayerCount, initialLudoPlayerColor, initialPlayerName, initialPieceThemeId]);
 
   if (!gameId) return null;
 
   const meta = GAMES_MAP[gameId];
   const isLudo = gameId === 'ludo';
-  const isLevelUnlocked = (level: number) =>
-    level === 1 ||
-    completedLevels.includes(level) ||
-    completedLevels.includes(level - 1);
   const handleSelectAiMode = () => {
     sfx.tap();
     setStep('ai');
@@ -137,12 +120,12 @@ export function PreGameSetupModal({
   };
 
   const handleLaunchAi = () => {
-    if (coins < selectedStake || !isLevelUnlocked(selectedLevel)) return;
+    if (coins < selectedStake) return;
     sfx.tap();
     onStartGame({
       gameId,
       mode: 'ai',
-      difficulty,
+      difficulty: initialDifficulty,
       ludoPlayerCount: isLudo ? playerCount : 2,
       ludoPlayerColor: isLudo ? playerColor : 1,
       playerNames: [playerNames[0] || initialPlayerName, 'الكمبيوتر'],
@@ -159,7 +142,7 @@ export function PreGameSetupModal({
     onStartGame({
       gameId,
       mode: 'local',
-      difficulty,
+      difficulty: initialDifficulty,
       ludoPlayerCount: isLudo ? playerCount : 2,
       ludoPlayerColor: isLudo ? playerColor : 1,
       playerNames: playerNames.slice(0, isLudo ? playerCount : 2),
@@ -261,6 +244,45 @@ export function PreGameSetupModal({
     </div>
   );
 
+  const renderStakePicker = () => (
+    <section className="rounded-2xl border border-[#D4AF37]/35 bg-[#082419]/80 p-3">
+      <div className="mb-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#FFE89C]">
+        <span>طاولة الرهان</span>
+        <span className="inline-flex items-center gap-1 text-[#F5DC84]">
+          <Coins className="h-3.5 w-3.5" />
+          {coins}
+        </span>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5">
+        {[50, 200, 1_000, 5_000].map((stake) => {
+          const active = selectedStake === stake;
+          const affordable = coins >= stake;
+          return (
+            <button
+              key={stake}
+              type="button"
+              disabled={!affordable}
+              onClick={() => {
+                sfx.tap();
+                setSelectedStake(stake);
+              }}
+              className={`rounded-xl border px-1 py-2 text-xs font-extrabold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                active
+                  ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#0A2E20]'
+                  : 'border-[#D4AF37]/25 bg-[#0A2C1F] text-[#D8E4DE] hover:border-[#D4AF37]/60'
+              }`}
+            >
+              {stake.toLocaleString('en-US')}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[10px] font-semibold text-[#B6C5BC]">
+        تُخصم عند بدء المباراة، ويحصل الفائز على ضعف الرهان.
+      </p>
+    </section>
+  );
+
   return (
     <div
       className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
@@ -290,7 +312,7 @@ export function PreGameSetupModal({
               type="button"
               onClick={() => {
                 sfx.tap();
-                setStep('mode');
+                setStep(step === 'ai-settings' ? 'ai' : 'mode');
               }}
               aria-label="رجوع للخطوة السابقة"
               className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF37]/45 bg-[#2A1304]/75 text-[#F6DF87] hover:bg-[#3F1F09] transition-colors"
@@ -306,91 +328,60 @@ export function PreGameSetupModal({
               {step === 'mode'
                 ? 'اختر نمط اللعب'
                 : step === 'ai'
-                  ? isLudo
-                    ? 'إعدادات الليدو ضد الكمبيوتر'
-                    : 'مستوى الذكاء الاصطناعي'
+                  ? 'اختر مستوى الكمبيوتر'
+                  : step === 'ai-settings'
+                    ? 'الثيم وإعدادات المباراة'
                   : isLudo
                     ? 'إعدادات الليدو مع صديق'
                     : 'تحديد عدد اللاعبين'}
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              sfx.tap();
-              onClose();
-            }}
-            aria-label="إغلاق"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF37]/45 bg-[#2A1304]/75 text-[#EBD9B2] hover:text-white hover:bg-[#3F1F09] transition-colors"
-          >
-            <X className="h-4.5 w-4.5" />
-          </button>
+          {!(isLudo && step === 'players') ? (
+            <button
+              type="button"
+              onClick={() => {
+                sfx.tap();
+                onClose();
+              }}
+              aria-label="إغلاق"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF37]/45 bg-[#2A1304]/75 text-[#EBD9B2] hover:text-white hover:bg-[#3F1F09] transition-colors"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+          ) : (
+            <span className="w-9" aria-hidden="true" />
+          )}
         </div>
 
         <div className="overflow-y-auto">
           {/* Game Emblem + Title Header */}
-          <div className="flex flex-col items-center gap-2 px-5 pt-4 pb-2 text-center">
-            <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#082419]/80 p-2 shadow-inner">
-              <GameEmblem gameId={gameId} size={62} />
+          {step !== 'mode' && (
+            <div className="flex flex-col items-center gap-2 px-5 pt-4 pb-2 text-center">
+              <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#082419]/80 p-2 shadow-inner">
+                <GameEmblem gameId={gameId} size={62} />
+              </div>
+              <div>
+                <h2
+                  id="pregame-setup-title"
+                  className="text-xl font-black text-[#FFF2C4] leading-tight"
+                >
+                  {meta.name}
+                </h2>
+                <p className="mt-0.5 text-xs font-semibold text-[#C2D4CA]">
+                  {meta.shortTag}
+                </p>
+              </div>
             </div>
-            <div>
-              <h2
-                id="pregame-setup-title"
-                className="text-xl font-black text-[#FFF2C4] leading-tight"
-              >
-                {meta.name}
-              </h2>
-              <p className="mt-0.5 text-xs font-semibold text-[#C2D4CA]">
-                {meta.shortTag}
-              </p>
-            </div>
-          </div>
+          )}
 
           {/* STEP 1: Choose Mode (AI / Friend / Online) */}
           {step === 'mode' && (
-            <div className="flex flex-col gap-3 px-5 pb-6 pt-2">
-              <section className="rounded-2xl border border-[#D4AF37]/35 bg-[#082419]/80 p-3">
-                <div className="mb-2 flex items-center justify-between gap-2 text-xs font-extrabold text-[#FFE89C]">
-                  <span>طاولة الرهان</span>
-                  <span className="inline-flex items-center gap-1 text-[#F5DC84]">
-                    <Coins className="h-3.5 w-3.5" />
-                    {coins}
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[50, 200, 1_000, 5_000].map((stake) => {
-                    const active = selectedStake === stake;
-                    const affordable = coins >= stake;
-                    return (
-                      <button
-                        key={stake}
-                        type="button"
-                        disabled={!affordable}
-                        onClick={() => {
-                          sfx.tap();
-                          setSelectedStake(stake);
-                        }}
-                        className={`rounded-xl border px-1 py-2 text-xs font-extrabold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                          active
-                            ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#0A2E20]'
-                            : 'border-[#D4AF37]/25 bg-[#0A2C1F] text-[#D8E4DE] hover:border-[#D4AF37]/60'
-                        }`}
-                      >
-                        {stake.toLocaleString('en-US')}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-2 text-[10px] font-semibold text-[#B6C5BC]">
-                  تُخصم عند بدء المباراة، ويحصل الفائز على ضعف الرهان.
-                </p>
-              </section>
-
+            <div className="flex flex-col gap-4 px-5 pb-6 pt-5">
               <button
                 type="button"
                 onClick={handleSelectAiMode}
-                className="group flex w-full items-center gap-3.5 rounded-2xl border-2 border-[#D4AF37]/70 px-4 py-3.5 text-right shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-all hover:scale-[1.01] hover:border-[#FFF0A6] active:scale-[0.98]"
+                className="group flex min-h-24 w-full items-center gap-4 rounded-2xl border-2 border-[#D4AF37]/70 px-5 py-5 text-right shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-all hover:scale-[1.01] hover:border-[#FFF0A6] active:scale-[0.98]"
                 style={{
                   background: 'linear-gradient(145deg, #E2BD4E 0%, #B38318 100%)',
                 }}
@@ -402,8 +393,8 @@ export function PreGameSetupModal({
                   <span className="text-base font-black text-[#1A1002]">
                     ضد الكمبيوتر
                   </span>
-                  <span className="text-[11px] font-bold text-[#3D2806]">
-                    اختر مستوى الصعوبة وابدأ التحدي
+                  <span className="text-xs font-bold text-[#3D2806]">
+                    اختر مستوى الكمبيوتر وابدأ التحدي
                   </span>
                 </span>
               </button>
@@ -411,7 +402,7 @@ export function PreGameSetupModal({
               <button
                 type="button"
                 onClick={handleSelectFriendMode}
-                className="group flex w-full items-center gap-3.5 rounded-2xl border-2 border-[#D4AF37]/45 bg-[#114330] px-4 py-3.5 text-right shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-all hover:scale-[1.01] hover:border-[#F5DC84] hover:bg-[#15523B] active:scale-[0.98]"
+                className="group flex min-h-24 w-full items-center gap-4 rounded-2xl border-2 border-[#D4AF37]/45 bg-[#114330] px-5 py-5 text-right shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-all hover:scale-[1.01] hover:border-[#F5DC84] hover:bg-[#15523B] active:scale-[0.98]"
               >
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#072419] border border-[#D4AF37]/40 text-[#F6DF87]">
                   <Users className="h-5.5 w-5.5" />
@@ -431,7 +422,7 @@ export function PreGameSetupModal({
               <button
                 type="button"
                 onClick={handleSelectOnlineMode}
-                className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#D4AF37]/30 bg-[#0A2C1F]/90 px-4 py-3 text-right transition-all hover:border-[#D4AF37]/60 active:scale-[0.98]"
+                className="group flex min-h-24 w-full items-center gap-4 rounded-2xl border-2 border-[#D4AF37]/30 bg-[#0A2C1F]/90 px-5 py-5 text-right transition-all hover:border-[#D4AF37]/60 active:scale-[0.98]"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#071F16] border border-[#D4AF37]/25 text-[#C9B06B]">
                   <Globe className="h-5 w-5" />
@@ -451,52 +442,49 @@ export function PreGameSetupModal({
             </div>
           )}
 
-          {/* STEP 2A: AI Difficulty Selection (+ Ludo color & player count) */}
+          {/* Choose one of the twelve AI levels. Selecting a level advances to match setup. */}
           {step === 'ai' && (
+            <div className="flex flex-col gap-3 px-5 pb-6 pt-2">
+              <p className="text-center text-xs font-bold text-[#C2D4CA]">
+                من المستوى 1: مبتدئ إلى المستوى 12: المعلم الكبير
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {GAME_LEVELS_12.map((lv) => (
+                  <button
+                    key={lv.level}
+                    type="button"
+                    onClick={() => {
+                      sfx.tap();
+                      setSelectedLevel(lv.level);
+                      setStep('ai-settings');
+                    }}
+                    aria-label={`اختيار المستوى ${lv.level}: ${lv.title}`}
+                    className={`flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-all active:scale-95 ${
+                      selectedLevel === lv.level
+                        ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#0A2E20]'
+                        : 'border-[#D4AF37]/30 bg-[#0E3627] text-[#F5EFE0] hover:border-[#D4AF37]/75'
+                    }`}
+                  >
+                    <span className="text-xs font-black tabular-nums">المستوى {lv.level}</span>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        selectedLevel === lv.level ? 'text-[#0A2E20]' : 'text-[#F5DC84]'
+                      }`}
+                    >
+                      {lv.title}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Set color/theme, then launch directly into the selected level. */}
+          {step === 'ai-settings' && (
             <div className="flex flex-col gap-3.5 px-5 pb-6 pt-2">
               {isLudo && renderColorPicker('اختر لونك المفضل')}
               {renderMatchSettings(1)}
-
-              <div className="rounded-2xl border border-[#D4AF37]/25 bg-[#082419]/70 p-2.5">
-                <div className="mb-2 flex items-center justify-between px-1">
-                  <span className="text-xs font-extrabold text-[#E8CA68]">مستويات الذكاء الاصطناعي</span>
-                  <span className="text-[10px] font-bold text-[#AFC2B7]">من مبتدئ إلى المعلم الكبير</span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {GAME_LEVELS_12.map((lv) => (
-                    (() => {
-                      const unlocked = isLevelUnlocked(lv.level);
-                      return (
-                        <button
-                          key={lv.level}
-                          type="button"
-                          disabled={!unlocked}
-                          onClick={() => {
-                            if (!unlocked) return;
-                            sfx.tap();
-                            setSelectedLevel(lv.level);
-                          }}
-                          className={`rounded-xl border px-1 py-2 text-center transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
-                            selectedLevel === lv.level
-                              ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#0A2E20]'
-                              : unlocked
-                                ? 'border-[#D4AF37]/20 bg-[#0E3627] text-[#D8E4DE]'
-                                : 'border-white/10 bg-[#071E15] text-[#77877D]'
-                          }`}
-                        >
-                          <span className="block text-[10px] font-black tabular-nums">{lv.level}</span>
-                          {unlocked ? (
-                            <span className="block truncate text-[9px] font-bold">{lv.title}</span>
-                          ) : (
-                            <Lock className="mx-auto mt-0.5 h-3 w-3" aria-label="مقفل" />
-                          )}
-                        </button>
-                      );
-                    })()
-                  ))}
-                </div>
-              </div>
-
+              {renderStakePicker()}
               <label className="flex items-center justify-between rounded-2xl border border-[#D4AF37]/25 bg-[#082419]/70 px-3 py-2.5 text-xs font-bold text-[#DCE9E2]">
                 <span>تفعيل مؤقت 50 ثانية ضد الكمبيوتر</span>
                 <input
@@ -506,47 +494,6 @@ export function PreGameSetupModal({
                   className="accent-[#D4AF37]"
                 />
               </label>
-
-              <div className="flex flex-col gap-2">
-                {AI_DIFFICULTIES.map((d) => {
-                  const active = difficulty === d.id;
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => {
-                        sfx.tap();
-                        setDifficulty(d.id);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-2.5 text-right transition-all ${
-                        active
-                          ? 'border-[#FFF0A6] bg-[#17583F] shadow-[0_0_14px_rgba(212,175,55,0.3)]'
-                          : 'border-[#D4AF37]/25 bg-[#0A2C1F] hover:border-[#D4AF37]/55'
-                      }`}
-                    >
-                      <div className="flex flex-col">
-                        <span
-                          className={`text-sm font-black ${
-                            active ? 'text-[#FFE999]' : 'text-[#E8EFEA]'
-                          }`}
-                        >
-                          {d.label}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[#B4C7BC]">
-                          {DIFFICULTY_HINTS[d.id]}
-                        </span>
-                      </div>
-                      <span
-                        className={`h-4 w-4 rounded-full border-2 ${
-                          active
-                            ? 'border-[#FFF0A6] bg-[#D4AF37]'
-                            : 'border-[#9EB3A7]/60 bg-transparent'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
 
               {isLudo && (
                 <div className="flex flex-col gap-1.5 rounded-2xl border border-[#D4AF37]/25 bg-[#082419]/70 p-2.5">
@@ -580,7 +527,7 @@ export function PreGameSetupModal({
 
               <button
                 type="button"
-                disabled={coins < selectedStake || !isLevelUnlocked(selectedLevel)}
+                disabled={coins < selectedStake}
                 onClick={handleLaunchAi}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#FFF0A6] py-3.5 text-base font-black text-[#1A1002] shadow-[0_10px_24px_rgba(212,175,55,0.38)] transition-transform hover:scale-[1.01] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                 style={{
@@ -597,54 +544,57 @@ export function PreGameSetupModal({
           {step === 'players' && (
             <div className="flex flex-col gap-3.5 px-5 pb-6 pt-2">
               {isLudo && renderColorPicker('اختر لونك (لاعب البداية)')}
+              {renderStakePicker()}
 
-              {isLudo && <div className="flex flex-col gap-2">
-                {([2, 3, 4] as const).map((cnt) => {
-                  const active = playerCount === cnt;
-                  const activeColors = getLudoActivePlayers(cnt, playerColor);
-                  return (
-                    <button
-                      key={cnt}
-                      type="button"
-                      onClick={() => {
-                        sfx.tap();
-                        setPlayerCount(cnt);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-right transition-all ${
-                        active
-                          ? 'border-[#FFF0A6] bg-[#17583F] shadow-[0_0_14px_rgba(212,175,55,0.3)]'
-                          : 'border-[#D4AF37]/25 bg-[#0A2C1F] hover:border-[#D4AF37]/55'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-1">
-                          {activeColors.map((pId) => (
-                            <span
-                              key={pId}
-                              className="h-3 w-3 rounded-full ring-1 ring-white/45"
-                              style={{ backgroundColor: COLOR_HEX_BY_PLAYER[pId] }}
-                            />
-                          ))}
+              {isLudo && (
+                <div className="flex flex-col gap-2">
+                  {([2, 3, 4] as const).map((cnt) => {
+                    const active = playerCount === cnt;
+                    const activeColors = getLudoActivePlayers(cnt, playerColor);
+                    return (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => {
+                          sfx.tap();
+                          setPlayerCount(cnt);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-right transition-all ${
+                          active
+                            ? 'border-[#FFF0A6] bg-[#17583F] shadow-[0_0_14px_rgba(212,175,55,0.3)]'
+                            : 'border-[#D4AF37]/25 bg-[#0A2C1F] hover:border-[#D4AF37]/55'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-1">
+                            {activeColors.map((pId) => (
+                              <span
+                                key={pId}
+                                className="h-3 w-3 rounded-full ring-1 ring-white/45"
+                                style={{ backgroundColor: COLOR_HEX_BY_PLAYER[pId] }}
+                              />
+                            ))}
+                          </div>
+                          <span
+                            className={`text-sm font-black ${
+                              active ? 'text-[#FFE999]' : 'text-[#E8EFEA]'
+                            }`}
+                          >
+                            {cnt} لاعبين
+                          </span>
                         </div>
                         <span
-                          className={`text-sm font-black ${
-                            active ? 'text-[#FFE999]' : 'text-[#E8EFEA]'
+                          className={`h-4 w-4 rounded-full border-2 ${
+                            active
+                              ? 'border-[#FFF0A6] bg-[#D4AF37]'
+                              : 'border-[#9EB3A7]/60 bg-transparent'
                           }`}
-                        >
-                          {cnt} لاعبين
-                        </span>
-                      </div>
-                      <span
-                        className={`h-4 w-4 rounded-full border-2 ${
-                          active
-                            ? 'border-[#FFF0A6] bg-[#D4AF37]'
-                            : 'border-[#9EB3A7]/60 bg-transparent'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {renderMatchSettings(isLudo ? playerCount : 2)}
 

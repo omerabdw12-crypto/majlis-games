@@ -167,7 +167,7 @@ export function OnlineView({
                 sfx.tap();
                 onCreateRoom(selectedGame, name, isPublic);
               }} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#FFE89C] bg-gradient-to-b from-[#F4D778] to-[#B88925] px-4 py-3 font-black text-[#1A1002] shadow-lg transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-50">
-                <Plus className="h-5 w-5" /> إنشاء غرفة جديدة
+                <Plus className="h-5 w-5" /> إنشاء غرفة بكود
               </button>
               <label className="flex items-center gap-2 text-xs font-semibold text-[#C2D2C8]">
                 <input type="checkbox" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} className="accent-[#D4AF37]" />

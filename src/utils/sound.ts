@@ -1,41 +1,10 @@
 import type { GameId } from '../types/games';
 
-export type SoundKey = 'move' | 'capture' | 'check' | 'victory' | 'defeat';
-
-const SOUND_CACHE_NAME = 'majlis-sounds-v1';
-
-// Primary 100% offline bundled MP3 assets + official Lichess open-source raw URL fallbacks
-const SOUND_SOURCES: Record<SoundKey, { local: string; remote: string }> = {
-  move: {
-    local: '/assets/aistudio/Move_3dd52fa3.mp3',
-    remote: 'https://raw.githubusercontent.com/lichess-org/lila/master/public/sound/standard/Move.mp3',
-  },
-  capture: {
-    local: '/assets/aistudio/Capture_60c4c606.mp3',
-    remote: 'https://raw.githubusercontent.com/lichess-org/lila/master/public/sound/standard/Capture.mp3',
-  },
-  check: {
-    local: '/assets/sounds/Check.mp3',
-    remote: 'https://raw.githubusercontent.com/lichess-org/lila/master/public/sound/piano/Check.mp3',
-  },
-  victory: {
-    local: '/assets/sounds/Victory.mp3',
-    remote: 'https://raw.githubusercontent.com/lichess-org/lila/master/public/sound/piano/Victory.mp3',
-  },
-  defeat: {
-    local: '/assets/sounds/Defeat.mp3',
-    remote: 'https://raw.githubusercontent.com/lichess-org/lila/master/public/sound/piano/Defeat.mp3',
-  },
-};
-
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let muted = false;
+let hapticsEnabled = true;
 let tauntMuted = false;
-let preloadStarted = false;
-
-const decodedBuffers = new Map<SoundKey, AudioBuffer>();
-const pendingLoads = new Map<SoundKey, Promise<AudioBuffer | null>>();
 
 function ensureAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -59,113 +28,6 @@ function getCtx(): AudioContext | null {
   return ctx;
 }
 
-async function fetchSoundBytes(key: SoundKey): Promise<ArrayBuffer | null> {
-  const { local, remote } = SOUND_SOURCES[key];
-  const hasCacheApi = typeof window !== 'undefined' && 'caches' in window;
-  let cache: Cache | null = null;
-
-  if (hasCacheApi) {
-    try {
-      cache = await window.caches.open(SOUND_CACHE_NAME);
-      const cachedLocal = await cache.match(local);
-      if (cachedLocal && cachedLocal.ok) {
-        const bytes = await cachedLocal.arrayBuffer();
-        if (bytes.byteLength > 256) return bytes;
-      }
-      const cachedRemote = await cache.match(remote);
-      if (cachedRemote && cachedRemote.ok) {
-        const bytes = await cachedRemote.arrayBuffer();
-        if (bytes.byteLength > 256) return bytes;
-      }
-    } catch {
-      // Cache API unavailable in restricted contexts — proceed to direct fetch
-    }
-  }
-
-  for (const url of [local, remote]) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      if (cache) {
-        cache.put(url, res.clone()).catch(() => {});
-      }
-      const bytes = await res.arrayBuffer();
-      if (bytes.byteLength > 256) return bytes;
-    } catch {
-      // Offline or fetch blocked — try next source or Web Audio fallback
-    }
-  }
-
-  return null;
-}
-
-function loadSoundBuffer(key: SoundKey): Promise<AudioBuffer | null> {
-  const existing = decodedBuffers.get(key);
-  if (existing) return Promise.resolve(existing);
-
-  const inflight = pendingLoads.get(key);
-  if (inflight) return inflight;
-
-  const promise = (async () => {
-    try {
-      const bytes = await fetchSoundBytes(key);
-      if (!bytes) return null;
-      const ctx = ensureAudioContext();
-      if (!ctx) return null;
-      const decoded = await ctx.decodeAudioData(bytes.slice(0));
-      decodedBuffers.set(key, decoded);
-      return decoded;
-    } catch {
-      return null;
-    } finally {
-      pendingLoads.delete(key);
-    }
-  })();
-
-  pendingLoads.set(key, promise);
-  return promise;
-}
-
-/**
- * Preloads & caches all 5 real MP3 sound effects via Cache API + decoded Web Audio buffers
- * so playback is instant and 100% offline-ready across all 7 games.
- */
-export function preloadGameSounds(): void {
-  if (preloadStarted || typeof window === 'undefined') return;
-  preloadStarted = true;
-  (Object.keys(SOUND_SOURCES) as SoundKey[]).forEach((key) => {
-    void loadSoundBuffer(key);
-  });
-}
-
-/**
- * Plays a decoded real MP3 sound instantly via Web Audio API.
- * Returns false if not yet decoded so the caller triggers the acoustic Web Audio fallback.
- */
-function playSample(key: SoundKey, volume = 0.92, playbackRate = 1): boolean {
-  const ctx = getCtx();
-  if (!ctx) return true; // Muted: treat as handled (play nothing, no fallback)
-  const buffer = decodedBuffers.get(key);
-  if (!buffer) {
-    // Trigger lazy load for future plays while fallback covers this one immediately
-    void loadSoundBuffer(key);
-    return false;
-  }
-  try {
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.playbackRate.value = playbackRate;
-    const gain = ctx.createGain();
-    gain.gain.value = volume;
-    src.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   if (noiseBuffer) return noiseBuffer;
   const len = Math.floor(ctx.sampleRate * 0.25);
@@ -179,7 +41,7 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
 }
 
 function vibrate(pattern: number | number[]): void {
-  if (muted) return;
+  if (!hapticsEnabled) return;
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
       navigator.vibrate(pattern);
@@ -191,6 +53,10 @@ function vibrate(pattern: number | number[]): void {
 
 export function setSoundMuted(value: boolean): void {
   muted = value;
+}
+
+export function setHapticsEnabled(value: boolean): void {
+  hapticsEnabled = value;
 }
 
 export function isSoundMuted(): boolean {
@@ -363,6 +229,47 @@ function playStoneClick(
   }
 }
 
+function playSandRattle(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime(1900, now);
+    band.frequency.exponentialRampToValueAtTime(620, now + 0.11);
+    band.Q.setValueAtTime(0.7, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.13, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    noise.connect(band);
+    band.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now, Math.random() * 0.04);
+    noise.stop(now + 0.13);
+  } catch {
+    // Ignore audio errors on restricted devices
+  }
+}
+
+function playConnectFourDrop(): void {
+  playStoneClick(1050, 330, 82, 0.28, 0.09);
+  playAcousticWood({
+    pitchStart: 190,
+    pitchEnd: 58,
+    pitchDropSec: 0.055,
+    bodyVol: 0.4,
+    bodyDecay: 0.09,
+    noiseCutoffHz: 720,
+    noiseVol: 0.34,
+    noiseDecay: 0.045,
+    useTriangle: true,
+  });
+}
+
 /**
  * Warm acoustic felt-piano / rosewood marimba bar note.
  * Uses pure sine fundamental + rapidly decaying wooden harmonic overtone through a closing lowpass filter.
@@ -427,9 +334,9 @@ function playMarimbaNote(freq: number, volume: number, duration: number, delay =
 }
 
 export const sfx = {
-  /** Unified Move.mp3 at soft volume for menu & control button clicks */
+  /** Soft synthesized click for menu & control buttons */
   tap: () => {
-    if (!playSample('move', 0.44, 1.05)) {
+    if (!muted) {
       playAcousticWood({
         pitchStart: 190,
         pitchEnd: 74,
@@ -445,9 +352,9 @@ export const sfx = {
     vibrate(6);
   },
 
-  /** Real Lichess Move.mp3 with instant acoustic wood-on-marble fallback */
+  /** Smooth synthesized wood-on-marble movement */
   moveWood: () => {
-    if (!playSample('move', 0.95)) {
+    if (!muted) {
       playAcousticWood({
         pitchStart: 160,
         pitchEnd: 45,
@@ -464,36 +371,31 @@ export const sfx = {
     vibrate(14);
   },
 
-  /** Unified Move.mp3 for stones & tiles (Seega, Safarjat, Kalb Tafar) */
+  /** Gravel and sand movement for Seega, Safarjat, and Kalb Tafar */
   moveStone: () => {
-    if (!playSample('move', 0.95)) {
+    if (!muted) {
       playStoneClick(1900, 420, 210, 0.16, 0.06);
+      playStoneClick(1200, 250, 110, 0.11, 0.055, 0.035);
+      playSandRattle();
     }
     vibrate(15);
   },
 
-  /** Unified Move.mp3 across all 7 games (Chess, Seega, Safarjat, Kalb Tafar, Dama, Ludo, Connect 4) */
-  moveForGame: (_gameId: GameId) => {
-    if (!playSample('move', 0.95)) {
-      playAcousticWood({
-        pitchStart: 160,
-        pitchEnd: 45,
-        pitchDropSec: 0.045,
-        bodyVol: 0.56,
-        bodyDecay: 0.072,
-        noiseCutoffHz: 400,
-        noiseVol: 0.42,
-        noiseDecay: 0.032,
-        useTriangle: true,
-        jitter: 0.045,
-      });
+  /** Route movement effects to the acoustic material of each game. */
+  moveForGame: (gameId: GameId) => {
+    if (gameId === 'seega' || gameId === 'safarjat' || gameId === 'kalb_tafar') {
+      sfx.moveStone();
+    } else if (gameId === 'connect4') {
+      playConnectFourDrop();
+      vibrate(18);
+    } else {
+      sfx.moveWood();
     }
-    vibrate(14);
   },
 
-  /** Real Lichess Capture.mp3 across all 7 games (Chess, Seega, Dama, Kalb Tafar, Ludo) */
+  /** Sharp, weighty capture impact */
   capture: () => {
-    if (!playSample('capture', 0.98)) {
+    if (!muted) {
       playAcousticWood({
         pitchStart: 240,
         pitchEnd: 60,
@@ -523,9 +425,24 @@ export const sfx = {
     vibrate([26, 22, 18]);
   },
 
-  /** Castling uses unified Move.mp3 as requested */
+  captureStone: () => {
+    playStoneClick(1550, 340, 70, 0.26, 0.085);
+    playStoneClick(980, 210, 55, 0.17, 0.07, 0.04);
+    playSandRattle();
+    vibrate([24, 18, 14]);
+  },
+
+  captureForGame: (gameId: GameId) => {
+    if (gameId === 'seega' || gameId === 'safarjat' || gameId === 'kalb_tafar') {
+      sfx.captureStone();
+    } else {
+      sfx.capture();
+    }
+  },
+
+  /** Two soft impacts for castling */
   castle: () => {
-    if (!playSample('move', 0.95)) {
+    if (!muted) {
       playAcousticWood({
         pitchStart: 155,
         pitchEnd: 44,
@@ -563,9 +480,9 @@ export const sfx = {
     vibrate(10);
   },
 
-  /** Soft Move.mp3 tap for Undo */
+  /** Soft synthesized movement click for Undo */
   undo: () => {
-    if (!playSample('move', 0.58, 0.92)) {
+    if (!muted) {
       playAcousticWood({
         pitchStart: 140,
         pitchEnd: 52,
@@ -581,9 +498,9 @@ export const sfx = {
     vibrate(8);
   },
 
-  /** Unified Move.mp3 for dice roll / card throw */
+  /** Rattling die roll and landing sounds */
   dice: () => {
-    if (!playSample('move', 0.85, 1.08)) {
+    if (!muted) {
       for (let i = 0; i < 4; i++) {
         playAcousticWood({
           pitchStart: 210 + i * 28,
@@ -598,8 +515,33 @@ export const sfx = {
           jitter: 0.06,
         });
       }
+      playSandRattle();
     }
     vibrate([14, 24, 14, 24, 18]);
+  },
+
+  /** A rising, individually varied pop for each animated Ludo square. */
+  ludoHop: (progress = 0) => {
+    const normalized = Math.min(1, Math.max(0, progress));
+    const pitch = 360 + normalized * 210 + Math.random() * 24;
+    playMarimbaNote(pitch, 0.12 + normalized * 0.04, 0.11, 0);
+    vibrate(8);
+  },
+
+  /** Bright arrival chime when a Ludo piece reaches its home. */
+  ludoHome: () => {
+    [659.25, 783.99, 1046.5].forEach((freq, index) => {
+      playMarimbaNote(freq, 0.16, 0.34, index * 0.09);
+    });
+    vibrate([18, 18, 36]);
+  },
+
+  /** Short crown jingle for checkers promotion. */
+  crown: () => {
+    [587.33, 783.99, 1174.66].forEach((freq, index) => {
+      playMarimbaNote(freq, 0.14, 0.3, index * 0.075);
+    });
+    vibrate([16, 16, 28]);
   },
 
   coin: () => {
@@ -608,9 +550,9 @@ export const sfx = {
     vibrate([14, 20, 14]);
   },
 
-  /** Real Lichess Victory.mp3 across all 7 games with soft marimba fallback */
+  /** Synthesized victory fanfare and applause */
   win: () => {
-    if (!playSample('victory', 0.92)) {
+    if (!muted) {
       playMarimbaNote(130.81, 0.14, 1.35, 0);
       playMarimbaNote(261.63, 0.18, 0.85, 0.02);
       playMarimbaNote(329.63, 0.17, 0.85, 0.14);
@@ -618,12 +560,38 @@ export const sfx = {
       playMarimbaNote(523.25, 0.22, 1.35, 0.38);
       playMarimbaNote(392.0, 0.12, 1.1, 0.4);
     }
+    if (!muted) {
+      const ctx = getCtx();
+      if (ctx) {
+        [0, 0.09, 0.18, 0.27, 0.36, 0.45].forEach((offset, index) => {
+          try {
+            const now = ctx.currentTime + offset;
+            const clap = ctx.createBufferSource();
+            clap.buffer = getNoiseBuffer(ctx);
+            const band = ctx.createBiquadFilter();
+            band.type = 'bandpass';
+            band.frequency.value = 1200 + (index % 3) * 300;
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(0.18 - index * 0.015, now + 0.003);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+            clap.connect(band);
+            band.connect(gain);
+            gain.connect(ctx.destination);
+            clap.start(now);
+            clap.stop(now + 0.07);
+          } catch {
+            // Ignore audio errors on restricted devices
+          }
+        });
+      }
+    }
     vibrate([32, 28, 48, 28, 80]);
   },
 
-  /** Real Lichess Defeat.mp3 across all 7 games with calm minor marimba fallback */
+  /** Calm minor-key synthesized defeat melody */
   lose: () => {
-    if (!playSample('defeat', 0.9)) {
+    if (!muted) {
       playMarimbaNote(293.66, 0.16, 0.65, 0);
       playMarimbaNote(220.0, 0.16, 0.72, 0.22);
       playMarimbaNote(174.61, 0.17, 0.85, 0.44);
@@ -632,9 +600,9 @@ export const sfx = {
     vibrate([36, 40, 36]);
   },
 
-  /** Defeat.mp3 on Draw as requested (Victory on win, Defeat on loss or draw) */
+  /** Muted synthesized draw cadence */
   draw: () => {
-    if (!playSample('defeat', 0.82)) {
+    if (!muted) {
       playMarimbaNote(196.0, 0.16, 0.65, 0);
       playMarimbaNote(293.66, 0.16, 0.95, 0.22);
       playMarimbaNote(392.0, 0.14, 1.05, 0.25);
@@ -656,7 +624,9 @@ export const sfx = {
 
     const p = (phrase ?? '').trim();
     let kind: 'clap' | 'drums' | 'laugh' | 'bell';
-    if (/نظيف|أكلناك|عاين|عظمة|برافو|سلمت|يا سلام/.test(p)) {
+    if (/العب يا حريف|اتقيف ساي|مبروك عليك|ضحك طعرسة/.test(p)) {
+      kind = 'laugh';
+    } else if (/نظيف|أكلناك|عاين|عظمة|برافو|سلمت|يا سلام/.test(p)) {
       kind = 'clap';
     } else if (/خسارة|أصعب|يومك|شغل|تحدي/.test(p)) {
       kind = 'drums';
@@ -767,9 +737,9 @@ export const sfx = {
     vibrate(8);
   },
 
-  /** Real Lichess Check.mp3 alert on Check (كش ملك) with warm deep gong fallback */
+  /** Warm deep synthesized check alert */
   check: () => {
-    if (!playSample('check', 0.95)) {
+    if (!muted) {
       const ctx = getCtx();
       if (!ctx) return;
       try {
@@ -808,5 +778,14 @@ export const sfx = {
       }
     }
     vibrate([32, 30, 48]);
+  },
+
+  /** Bright checkmate ring layered over the regular victory fanfare. */
+  checkmate: () => {
+    sfx.check();
+    [987.77, 1318.51, 1760].forEach((freq, index) => {
+      playMarimbaNote(freq, 0.13, 0.42, index * 0.085);
+    });
+    vibrate([28, 22, 52]);
   },
 };

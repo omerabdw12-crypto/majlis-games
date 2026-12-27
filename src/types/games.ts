@@ -15,9 +15,9 @@ export type AiDifficulty = 'easy' | 'medium' | 'hard';
 
 export type NavTab = 'games' | 'online' | 'shop' | 'stats' | 'about';
 
-export const WIN_COIN_REWARD = 25;
-export const AD_COIN_REWARD = 100;
-export const DAILY_REWARD_COINS = 20;
+export const WIN_COIN_REWARD = 50;
+export const AD_COIN_REWARD = 150;
+export const DAILY_REWARD_STREAK_COINS = [50, 75, 100, 125, 150, 200, 300] as const;
 export const DAILY_REWARD_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const TURN_TIMER_SECONDS = 50;
 
@@ -34,18 +34,18 @@ export interface LevelInfo {
 }
 
 export const GAME_LEVELS_12: LevelInfo[] = [
-  { level: 1, title: 'مبتدئ', rewardCoins: 25 },
-  { level: 2, title: 'هاوٍ', rewardCoins: 30 },
-  { level: 3, title: 'متعلم', rewardCoins: 35 },
-  { level: 4, title: 'طامح', rewardCoins: 40 },
-  { level: 5, title: 'منافس', rewardCoins: 45 },
-  { level: 6, title: 'متقدم', rewardCoins: 50 },
-  { level: 7, title: 'بارع', rewardCoins: 55 },
-  { level: 8, title: 'محنك', rewardCoins: 60 },
-  { level: 9, title: 'خبير', rewardCoins: 65 },
-  { level: 10, title: 'أستاذ', rewardCoins: 70 },
-  { level: 11, title: 'أستاذ دولي', rewardCoins: 75 },
-  { level: 12, title: 'المعلم الكبير', rewardCoins: 80 },
+  { level: 1, title: 'مبتدئ', rewardCoins: 50 },
+  { level: 2, title: 'هاوٍ', rewardCoins: 70 },
+  { level: 3, title: 'متعلم', rewardCoins: 90 },
+  { level: 4, title: 'طامح', rewardCoins: 110 },
+  { level: 5, title: 'منافس', rewardCoins: 135 },
+  { level: 6, title: 'متقدم', rewardCoins: 160 },
+  { level: 7, title: 'بارع', rewardCoins: 185 },
+  { level: 8, title: 'محنك', rewardCoins: 210 },
+  { level: 9, title: 'خبير', rewardCoins: 235 },
+  { level: 10, title: 'أستاذ', rewardCoins: 255 },
+  { level: 11, title: 'أستاذ دولي', rewardCoins: 280 },
+  { level: 12, title: 'المعلم الكبير', rewardCoins: 300 },
 ];
 
 export const LEVEL_BASED_GAMES = new Set<GameId>([
@@ -68,6 +68,9 @@ export const AUTO_TAUNT_BY_SECONDS: Record<number, string> = {
 };
 
 export const MANUAL_TAUNTS: string[] = [
+  'العب يا حريف!',
+  'اتقيف ساي!',
+  'مبروك عليك يا معلم',
   'العب يا زول ما تنوم!',
   'دي حركة دي ولا شنو؟',
   'جهّز نفسك للخسارة!',

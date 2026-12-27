@@ -20,6 +20,10 @@ View your app in AI Studio: https://ai.studio/apps/17813336-7f6e-41ef-9f3e-a3864
 
 The development server serves the app and live multiplayer rooms from the same origin. Render can start the Node server (`server.ts`) with `npm start`; it listens on `process.env.PORT` and serves the production `dist` directory with WebSocket support. The app connects to `https://majlis-games-8j5c.onrender.com`, configured in `src/hooks/useOnlineSocket.ts`. Players can create a private room and share its six-character code, or join a public room from the online lobby.
 
+## Gameplay features
+
+Game sound effects are synthesized locally with the Web Audio API; sound and haptics can be toggled independently in match settings. The local coin balance, seven-day login reward streak, and purchased game skins persist in browser storage. A sandboxed 320×50 advertising iframe is shown only while a match is active; rewarded-video coins continue to use the native Wortise integration.
+
 ## Android release
 
 Run the **Build Majlis Games Android Release** workflow from Actions or push changes to `main` to generate the signed `app-release.apk` artifact. The workflow builds the current repository sources, applies the Capacitor app ID `com.omer.seejagames`, generates all Android launcher icon densities from `public/assets/app-icon.svg`, and includes the native Wortise rewarded-ad bridge.

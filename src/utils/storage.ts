@@ -20,8 +20,11 @@ const KEYS = {
   theme: 'majlis_piece_theme_v2',
   view3d: 'majlis_view_3d_v2',
   muted: 'majlis_sound_muted_v1',
+  haptics: 'majlis_haptics_enabled_v1',
   tauntMuted: 'majlis_taunt_muted_v1',
   playerName: 'majlis_player_name_v1',
+  playerAvatar: 'majlis_player_avatar_v1',
+  savedMatch: 'majlis_saved_offline_match_v1',
   history: 'majlis_match_history_v2',
   lastMode: 'majlis_last_mode_v1',
   difficulty: 'majlis_ai_difficulty_v1',
@@ -30,6 +33,7 @@ const KEYS = {
   levelSelected: 'majlis_level_selected_v1',
   levelCompleted: 'majlis_level_completed_v1',
   dailyReward: 'majlis_last_daily_reward_v1',
+  dailyRewardStreak: 'majlis_daily_reward_streak_v1',
   roundsCompleted: 'majlis_rounds_completed_v1',
   lastInterstitialAt: 'majlis_last_interstitial_at_v1',
   inviteCode: 'majlis_invite_code_v1',
@@ -38,6 +42,92 @@ const KEYS = {
   unlockedSkins: 'majlis_unlocked_skins_v1',
   equippedSkins: 'majlis_equipped_skins_v1',
 };
+
+export const PLAYER_AVATARS = ['🙂', '😎', '🤠', '🧔🏽', '👳🏽', '🦁', '🐪', '🎩'] as const;
+export type PlayerAvatar = (typeof PLAYER_AVATARS)[number];
+
+export interface SavedOfflineMatch {
+  gameId: GameId;
+  mode: 'ai' | 'local';
+  state: unknown;
+  history: unknown[];
+  playerNames: string[];
+  ludoPlayerCount: 2 | 3 | 4;
+  ludoPlayerColor: 1 | 2 | 3 | 4;
+  difficulty: AiDifficulty;
+  aiTimerEnabled: boolean;
+  selectedLevel: number;
+  stake: number;
+  updatedAt: number;
+}
+
+export function loadPlayerAvatar(): PlayerAvatar {
+  try {
+    const saved = localStorage.getItem(KEYS.playerAvatar);
+    if (PLAYER_AVATARS.includes(saved as PlayerAvatar)) return saved as PlayerAvatar;
+  } catch {
+    // ignore storage errors
+  }
+  return PLAYER_AVATARS[0];
+}
+
+export function savePlayerAvatar(avatar: PlayerAvatar): void {
+  if (!PLAYER_AVATARS.includes(avatar)) return;
+  try {
+    localStorage.setItem(KEYS.playerAvatar, avatar);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSavedOfflineMatch(): SavedOfflineMatch | null {
+  try {
+    const raw = localStorage.getItem(KEYS.savedMatch);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as Partial<SavedOfflineMatch>;
+    if (
+      typeof saved.gameId !== 'string' ||
+      !ALL_GAME_IDS.includes(saved.gameId as GameId) ||
+      (saved.mode !== 'ai' && saved.mode !== 'local') ||
+      saved.state === null ||
+      saved.state === undefined ||
+      !Array.isArray(saved.history) ||
+      !Array.isArray(saved.playerNames)
+    ) return null;
+    return {
+      gameId: saved.gameId as GameId,
+      mode: saved.mode,
+      state: saved.state,
+      history: saved.history,
+      playerNames: saved.playerNames.filter((name): name is string => typeof name === 'string').slice(0, 4),
+      ludoPlayerCount: saved.ludoPlayerCount === 3 || saved.ludoPlayerCount === 4 ? saved.ludoPlayerCount : 2,
+      ludoPlayerColor: saved.ludoPlayerColor === 2 || saved.ludoPlayerColor === 3 || saved.ludoPlayerColor === 4 ? saved.ludoPlayerColor : 1,
+      difficulty: saved.difficulty === 'easy' || saved.difficulty === 'hard' ? saved.difficulty : 'medium',
+      aiTimerEnabled: saved.aiTimerEnabled === true,
+      selectedLevel: Number.isInteger(saved.selectedLevel) && saved.selectedLevel! >= 1 && saved.selectedLevel! <= 12 ? saved.selectedLevel! : 1,
+      stake: Number.isFinite(saved.stake) && saved.stake! >= 0 ? Math.floor(saved.stake!) : 0,
+      updatedAt: Number.isFinite(saved.updatedAt) ? saved.updatedAt! : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveOfflineMatch(match: Omit<SavedOfflineMatch, 'updatedAt'>): void {
+  try {
+    localStorage.setItem(KEYS.savedMatch, JSON.stringify({ ...match, updatedAt: Date.now() }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSavedOfflineMatch(): void {
+  try {
+    localStorage.removeItem(KEYS.savedMatch);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadPieceTheme(): PieceThemeId {
   try {
@@ -94,6 +184,22 @@ export function loadMuted(): boolean {
 export function saveMuted(value: boolean): void {
   try {
     localStorage.setItem(KEYS.muted, value ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
+export function loadHapticsEnabled(): boolean {
+  try {
+    return localStorage.getItem(KEYS.haptics) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function saveHapticsEnabled(value: boolean): void {
+  try {
+    localStorage.setItem(KEYS.haptics, value ? '1' : '0');
   } catch {
     // ignore
   }
@@ -159,7 +265,7 @@ export function loadCoins(): number {
   } catch {
     // ignore
   }
-  return 50; // Welcome starter coins
+  return 500; // Welcome starter coins
 }
 
 export function saveCoins(value: number): void {
@@ -284,12 +390,32 @@ export function canClaimDailyReward(): boolean {
   }
 }
 
-export function markDailyRewardClaimed(): void {
+export function getNextDailyRewardDay(): number {
+  try {
+    const last = Number(localStorage.getItem(KEYS.dailyReward));
+    if (!Number.isFinite(last) || last <= 0) return 1;
+    const elapsed = Date.now() - last;
+    if (elapsed < DAY_MS) return 1;
+    if (elapsed >= DAY_MS * 2) return 1;
+    const currentDay = Number(localStorage.getItem(KEYS.dailyRewardStreak));
+    const validDay = Number.isInteger(currentDay) && currentDay >= 1 && currentDay <= 7
+      ? currentDay
+      : 1;
+    return validDay === 7 ? 1 : validDay + 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function markDailyRewardClaimed(): number {
+  const claimedDay = getNextDailyRewardDay();
   try {
     localStorage.setItem(KEYS.dailyReward, String(Date.now()));
+    localStorage.setItem(KEYS.dailyRewardStreak, String(claimedDay));
   } catch {
     // ignore
   }
+  return claimedDay;
 }
 
 export function incrementRoundsCompleted(): number {

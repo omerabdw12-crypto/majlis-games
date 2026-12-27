@@ -21,12 +21,17 @@ import {
   type PieceThemeId,
   type PlayMode,
 } from './types/games';
+import type { PlayerAvatar, SavedOfflineMatch } from './utils/storage';
 import type { LudoPlayerNum } from './games/ludo';
 import { getGameSkinPrice, type GameSkin } from './data/skins';
-import { preloadGameSounds, setSoundMuted, setTauntMuted, sfx } from './utils/sound';
+import {
+  setHapticsEnabled,
+  setSoundMuted,
+  setTauntMuted,
+  sfx,
+} from './utils/sound';
 import {
   requestWortisePrivacyChoices,
-  setWortiseBannerVisible,
   showWortiseInterstitialAd,
   showWortiseRewardedAd,
 } from './utils/wortiseAds';
@@ -35,6 +40,7 @@ import {
   canClaimDailyReward,
   clearMatchHistory,
   equipGameSkin,
+  getNextDailyRewardDay,
   incrementRoundsCompleted,
   getOrCreateInviteCode,
   loadLastInterstitialAt,
@@ -43,13 +49,16 @@ import {
   loadCompletedLevels,
   loadEquippedSkins,
   loadHints,
+  loadHapticsEnabled,
   loadIs3DView,
   loadLastOfflineMode,
   loadMatchStake,
   loadMatchHistory,
   loadMuted,
   loadPieceTheme,
+  loadPlayerAvatar,
   loadPlayerName,
+  loadSavedOfflineMatch,
   loadSelectedLevel,
   loadTauntMuted,
   loadUnlockedSkins,
@@ -58,13 +67,16 @@ import {
   saveAiDifficulty,
   saveCoins,
   saveHints,
+  saveHapticsEnabled,
   saveLastInterstitialAt,
   saveIs3DView,
   saveLastOfflineMode,
   saveMatchStake,
   saveMuted,
   savePieceTheme,
+  savePlayerAvatar,
   savePlayerName,
+  clearSavedOfflineMatch,
   saveSelectedLevel,
   saveTauntMuted,
   unlockGameSkin,
@@ -103,6 +115,7 @@ export default function App() {
   const [onlineSelectedGameId, setOnlineSelectedGameId] = useState<GameId | null>(null);
   const [matchPlayerNames, setMatchPlayerNames] = useState<string[]>([]);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showExitToast, setShowExitToast] = useState(false);
 
   const [pieceThemeId, setPieceThemeId] = useState<PieceThemeId>(() => loadPieceTheme());
   const [is3DView, setIs3DView] = useState<boolean>(() => loadIs3DView());
@@ -125,12 +138,19 @@ export default function App() {
     setSoundMuted(m);
     return m;
   });
+  const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(() => {
+    const enabled = loadHapticsEnabled();
+    setHapticsEnabled(enabled);
+    return enabled;
+  });
   const [tauntMuted, setTauntMutedState] = useState<boolean>(() => {
     const tm = loadTauntMuted();
     setTauntMuted(tm);
     return tm;
   });
   const [playerName, setPlayerName] = useState<string>(() => loadPlayerName());
+  const [playerAvatar, setPlayerAvatar] = useState<PlayerAvatar>(() => loadPlayerAvatar());
+  const [savedMatch, setSavedMatch] = useState<SavedOfflineMatch | null>(() => loadSavedOfflineMatch());
   const [inviteCode] = useState<string>(() => getOrCreateInviteCode());
   const [history, setHistory] = useState<MatchRecord[]>(() => loadMatchHistory());
   const [unlockedSkins, setUnlockedSkins] = useState<Record<GameId, string[]>>(() =>
@@ -140,8 +160,6 @@ export default function App() {
     loadEquippedSkins(),
   );
   const [offlineAdMsg, setOfflineAdMsg] = useState<string | null>(null);
-  const [returningToHome, setReturningToHome] = useState(false);
-
   const onlineEnabled = true;
   const socket = useOnlineSocket(onlineEnabled);
   const voice = useOnlineVoice({
@@ -171,12 +189,10 @@ export default function App() {
   };
 
   const ignoreNextPopRef = useRef(false);
+  const exitPressedAtRef = useRef(0);
+  const exitToastTimerRef = useRef<number | null>(null);
   const leaveRoomRef = useRef(socket.leaveRoom);
   leaveRoomRef.current = socket.leaveRoom;
-
-  useEffect(() => {
-    preloadGameSounds();
-  }, []);
 
   // Initialize a history guard state at app boot for Android Back button interception
   useEffect(() => {
@@ -194,14 +210,12 @@ export default function App() {
       // 1. If exit modal is open, cancel it and keep player on Home
       if (curr.showExitConfirm) {
         setShowExitConfirm(false);
-        setReturningToHome(false);
         window.history.pushState({ majlis: 'home' }, '');
         return;
       }
 
       // 2. Confirm before leaving an online match for the home screen.
       if (curr.inOnlineMatch) {
-        setReturningToHome(true);
         setShowExitConfirm(true);
         window.history.pushState({ majlis: 'home' }, '');
         return;
@@ -209,7 +223,6 @@ export default function App() {
 
       // 3. Confirm before leaving an offline game for the home screen.
       if (curr.activeOfflineGame) {
-        setReturningToHome(true);
         setShowExitConfirm(true);
         window.history.pushState({ majlis: 'home' }, '');
         return;
@@ -224,38 +237,88 @@ export default function App() {
 
       // 4. If in another bottom-nav tab (online / stats), return to Home
       if (curr.activeTab !== 'games') {
-        setActiveTab('games');
-        window.history.pushState({ majlis: 'home' }, '');
+        const previousScreen = window.history.state?.majlis;
+        const previousTab = (
+          typeof previousScreen === 'string' && previousScreen.startsWith('tab:')
+            ? previousScreen.slice(4)
+            : 'games'
+        ) as NavTab;
+        setActiveTab(previousTab);
         return;
       }
 
-      // 5. Already on Main Home Screen -> ask exit confirmation!
-      setShowExitConfirm(true);
+      const previousScreen = window.history.state?.majlis;
+      if (typeof previousScreen === 'string' && previousScreen.startsWith('tab:')) {
+        setActiveTab(previousScreen.slice(4) as NavTab);
+        return;
+      }
+
+      // 5. Require a second Back press at the home screen before leaving.
+      const now = Date.now();
+      if (now - exitPressedAtRef.current < 2000) {
+        exitPressedAtRef.current = 0;
+        setShowExitToast(false);
+        if (exitToastTimerRef.current !== null) {
+          window.clearTimeout(exitToastTimerRef.current);
+          exitToastTimerRef.current = null;
+        }
+        window.history.back();
+        return;
+      }
+
+      exitPressedAtRef.current = now;
+      setShowExitToast(true);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+      exitToastTimerRef.current = window.setTimeout(() => {
+        exitPressedAtRef.current = 0;
+        exitToastTimerRef.current = null;
+        setShowExitToast(false);
+      }, 2000);
       window.history.pushState({ majlis: 'home' }, '');
     };
 
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const resetExitPrompt = useCallback(() => {
+    exitPressedAtRef.current = 0;
+    setShowExitToast(false);
+    if (exitToastTimerRef.current !== null) {
+      window.clearTimeout(exitToastTimerRef.current);
+      exitToastTimerRef.current = null;
+    }
   }, []);
 
   // Push history entry whenever player navigates forward into a tab or game
   const navigateToTab = useCallback(
     (tab: NavTab) => {
       if (tab === activeTab) return;
-      if (tab !== 'games') {
-        window.history.pushState({ majlis: `tab:${tab}` }, '');
-      }
+      resetExitPrompt();
+      window.history.pushState({ majlis: `tab:${tab}` }, '');
       setActiveTab(tab);
     },
-    [activeTab],
+    [activeTab, resetExitPrompt],
   );
 
-  const openOfflineGame = useCallback((id: GameId) => {
-    window.history.pushState({ majlis: `game:${id}` }, '');
-    setActiveOfflineGame(id);
-  }, []);
+  const openOfflineGame = useCallback(
+    (id: GameId) => {
+      resetExitPrompt();
+      window.history.pushState({ majlis: `game:${id}` }, '');
+      setActiveOfflineGame(id);
+    },
+    [resetExitPrompt],
+  );
 
   const closeOfflineGame = useCallback(() => {
+    setSavedMatch(loadSavedOfflineMatch());
     setActiveOfflineGame(null);
     setActiveTab('games');
     if (window.history.state?.majlis?.startsWith?.('game:')) {
@@ -453,6 +516,15 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleHaptics = useCallback(() => {
+    setHapticsEnabledState((prev) => {
+      const next = !prev;
+      setHapticsEnabled(next);
+      saveHapticsEnabled(next);
+      return next;
+    });
+  }, []);
+
   const handlePrivacyChoices = useCallback(() => {
     if (!requestWortisePrivacyChoices()) {
       setOfflineAdMsg('خيارات الخصوصية متاحة في تطبيق أندرويد فقط.');
@@ -473,8 +545,43 @@ export default function App() {
     savePlayerName(name);
   }, []);
 
+  const handlePlayerAvatarChange = useCallback((avatar: PlayerAvatar) => {
+    setPlayerAvatar(avatar);
+    savePlayerAvatar(avatar);
+  }, []);
+
+  const handleResumeSavedMatch = useCallback(() => {
+    const saved = loadSavedOfflineMatch();
+    if (!saved) {
+      setSavedMatch(null);
+      return;
+    }
+    setOfflineMode(saved.mode);
+    saveLastOfflineMode(saved.mode);
+    setMatchPlayerNames(saved.playerNames);
+    handleLudoPlayerCountChange(saved.ludoPlayerCount);
+    handleLudoPlayerColorChange(saved.ludoPlayerColor);
+    handleDifficultyChange(saved.difficulty);
+    handleSelectLevel(saved.gameId, saved.selectedLevel);
+    setAiTimerEnabled(saved.aiTimerEnabled);
+    setMatchStake(saved.stake);
+    resetExitPrompt();
+    window.history.pushState({ majlis: `game:${saved.gameId}` }, '');
+    setActiveOfflineGame(saved.gameId);
+  }, [
+    resetExitPrompt,
+    handleLudoPlayerCountChange,
+    handleLudoPlayerColorChange,
+    handleDifficultyChange,
+    handleSelectLevel,
+  ]);
+
   const handleMatchEnd = useCallback(
     (gameId: GameId, mode: PlayMode, result: 'win' | 'loss' | 'draw' | 'p1' | 'p2') => {
+      if (mode !== 'online') {
+        clearSavedOfflineMatch();
+        setSavedMatch(null);
+      }
       setHistory(appendMatchRecord({ gameId, mode, result }));
       if (mode === 'online' || matchStake === 0) return;
       const payout = result === 'draw'
@@ -501,7 +608,7 @@ export default function App() {
 
   const handleConfirmBack = useCallback(() => {
     setShowExitConfirm(false);
-    setReturningToHome(false);
+    setSavedMatch(loadSavedOfflineMatch());
     if (stateRef.current.inOnlineMatch) leaveRoomRef.current();
     setInOnlineMatch(false);
     setActiveOfflineGame(null);
@@ -512,15 +619,6 @@ export default function App() {
 
   const isPlayingOnline = inOnlineMatch && socket.activeRoom !== null;
   const isPlayingOffline = activeOfflineGame !== null;
-  const isInMatch = !showSplash && (isPlayingOffline || isPlayingOnline);
-  const [topBannerVisible, setTopBannerVisible] = useState(false);
-
-  useEffect(() => {
-    setTopBannerVisible(setWortiseBannerVisible(isInMatch));
-    return () => {
-      setWortiseBannerVisible(false);
-    };
-  }, [isInMatch]);
 
   return (
     <div className="min-h-full bg-[#071F16] text-[#F5EFE0]">
@@ -532,8 +630,13 @@ export default function App() {
             <HomeView
               coins={coins}
               inviteCode={inviteCode}
+              savedMatch={savedMatch}
+              onResumeSavedMatch={handleResumeSavedMatch}
               onOpenShop={() => navigateToTab('shop')}
-              onSelectGame={(id) => setSetupGameId(id)}
+              onSelectGame={(id) => {
+                resetExitPrompt();
+                setSetupGameId(id);
+              }}
               onRedeemInvite={handleRedeemInvite}
             />
           )}
@@ -589,7 +692,18 @@ export default function App() {
             <StatsView history={history} onClear={handleClearHistory} />
           )}
 
-          {activeTab === 'about' && <AboutView />}
+          {activeTab === 'about' && (
+            <AboutView
+              playerName={playerName}
+              playerAvatar={playerAvatar}
+              onPlayerNameChange={handlePlayerNameChange}
+              onPlayerAvatarChange={handlePlayerAvatarChange}
+              onSelectGame={(id) => {
+                resetExitPrompt();
+                setSetupGameId(id);
+              }}
+            />
+          )}
 
           <BottomNav
             activeTab={activeTab}
@@ -601,7 +715,6 @@ export default function App() {
             gameId={setupGameId}
             coins={coins}
             initialStake={selectedStake}
-            initialCompletedLevels={setupGameId ? completedLevels[setupGameId] ?? [] : []}
             initialDifficulty={aiDifficulty}
             initialSelectedLevel={
               setupGameId ? (selectedLevels[setupGameId] ?? 1) : 1
@@ -637,6 +750,8 @@ export default function App() {
                 saveCoins(next);
                 return next;
               });
+              clearSavedOfflineMatch();
+              setSavedMatch(null);
               setMatchStake(stake);
               setSelectedStake(stake);
               saveMatchStake(stake);
@@ -673,9 +788,11 @@ export default function App() {
           equippedSkinId={equippedSkins[activeOfflineGame] ?? ''}
           is3DView={is3DView}
           muted={muted}
+          hapticsEnabled={hapticsEnabled}
           tauntMuted={tauntMuted}
+          playerAvatar={playerAvatar}
+          matchStake={matchStake}
           aiTimerEnabled={aiTimerEnabled}
-          topBannerVisible={topBannerVisible}
           onModeChange={handleModeChange}
           onDifficultyChange={handleDifficultyChange}
           onSelectLevel={handleSelectLevel}
@@ -685,6 +802,7 @@ export default function App() {
           onRequestSkinUnlockAd={(skin) => handleRequestSkinUnlockAd(activeOfflineGame, skin)}
           onToggle3D={handleToggle3D}
           onToggleMute={handleToggleMute}
+          onToggleHaptics={handleToggleHaptics}
           onToggleTauntMute={handleToggleTauntMute}
           onBack={closeOfflineGame}
           onAwardCoins={handleAwardCoins}
@@ -704,7 +822,6 @@ export default function App() {
           gameId={socket.activeRoom.gameId}
           mode="online"
           aiDifficulty={aiDifficulty}
-          topBannerVisible={topBannerVisible}
           selectedLevel={selectedLevels[socket.activeRoom.gameId] ?? 1}
           completedLevels={completedLevels[socket.activeRoom.gameId] ?? []}
           coins={coins}
@@ -714,7 +831,9 @@ export default function App() {
           equippedSkinId={equippedSkins[socket.activeRoom.gameId] ?? ''}
           is3DView={is3DView}
           muted={muted}
+          hapticsEnabled={hapticsEnabled}
           tauntMuted={tauntMuted}
+          playerAvatar={playerAvatar}
           onlineRoom={socket.activeRoom}
           incomingTaunt={socket.incomingTaunt}
           incomingVoice={socket.incomingVoice}
@@ -725,6 +844,7 @@ export default function App() {
           }
           onToggle3D={handleToggle3D}
           onToggleMute={handleToggleMute}
+          onToggleHaptics={handleToggleHaptics}
           onToggleTauntMute={handleToggleTauntMute}
           onBack={() => {
             socket.leaveRoom();
@@ -761,13 +881,21 @@ export default function App() {
         />
       )}
 
-      {/* Confirm phone Back navigation before returning to the main menu. */}
+      {showExitToast && (
+        <div
+          role="status"
+          className="fixed bottom-8 left-1/2 z-[110] -translate-x-1/2 rounded-full border border-[#D4AF37]/60 bg-[#0D3627]/95 px-5 py-3 text-sm font-extrabold text-[#F5DC84] shadow-xl"
+        >
+          اضغط مرة أخرى للخروج
+        </div>
+      )}
+
+      {/* Confirm phone Back navigation before leaving an active match. */}
       {showExitConfirm && (
         <div
           className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 backdrop-blur-[2px] p-4"
           onClick={() => {
             setShowExitConfirm(false);
-            setReturningToHome(false);
           }}
         >
           <div
@@ -778,7 +906,7 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="exit-dialog-title" className="text-lg font-extrabold text-[#F5EFE0]">
-              {returningToHome ? 'هل تريد العودة إلى القائمة الرئيسية؟' : 'هل تريد البقاء في التطبيق؟'}
+              هل تريد الانسحاب من المباراة الحالية؟
             </h2>
             <div className="grid w-full grid-cols-2 gap-3">
               <button
@@ -786,11 +914,10 @@ export default function App() {
                 onClick={() => {
                   sfx.tap();
                   setShowExitConfirm(false);
-                  setReturningToHome(false);
                 }}
                 className="rounded-xl bg-[#082419] py-2.5 text-sm font-bold text-[#F5EFE0] border border-[#D4AF37]/30"
               >
-                {returningToHome ? 'متابعة اللعب' : 'إلغاء'}
+                البقاء في المباراة
               </button>
               <button
                 type="button"
@@ -800,7 +927,7 @@ export default function App() {
                 }}
                 className="rounded-xl bg-[#D4AF37] py-2.5 text-sm font-extrabold text-[#0A2E20]"
               >
-                {returningToHome ? 'القائمة الرئيسية' : 'البقاء في التطبيق'}
+                الانسحاب
               </button>
             </div>
           </div>
@@ -809,6 +936,7 @@ export default function App() {
       {/* Daily Reward Popup (appears once every 24 hours on launch) */}
       <DailyRewardModal
         open={!showSplash && showDailyReward}
+        day={getNextDailyRewardDay()}
         onClaimFree={(amount) => {
           markDailyRewardClaimed();
           handleAwardCoins(amount);

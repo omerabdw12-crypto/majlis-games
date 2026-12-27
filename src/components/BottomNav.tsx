@@ -14,7 +14,7 @@ export function BottomNav({ activeTab, onChange, hasActiveRoom }: BottomNavProps
     { id: 'online', label: 'أونلاين', icon: Globe },
     { id: 'shop', label: 'المتجر', icon: Store },
     { id: 'stats', label: 'السجل', icon: Trophy },
-    { id: 'about', label: 'تراثنا', title: 'عن المطور وتراثنا', icon: BookOpen },
+    { id: 'about', label: 'تراثنا', title: 'تراثنا والإعدادات', icon: BookOpen },
   ];
 
   return (

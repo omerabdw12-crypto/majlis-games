@@ -71,7 +71,7 @@ export function CheckersBoard({
   const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   return (
-    <div className="flex w-full max-w-[min(94vw,68vh,510px)] flex-col items-center">
+    <div className="flex w-full max-w-[min(94vw,var(--game-board-max-height),510px)] flex-col items-center">
       <Board25DFrame theme={theme} isTilted={isTilted} innerClassName="p-2.5 sm:p-3">
         <div
           dir="ltr"

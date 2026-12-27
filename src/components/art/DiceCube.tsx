@@ -26,11 +26,19 @@ export function DiceCube({
   rolling?: boolean;
   pipColor?: string;
 }) {
-  const faceValues = Array.from({ length: 6 }, (_, offset) => ((value - 1 + offset) % 6) + 1);
-  const visibleFaces = ['front', 'right', 'top', 'left', 'bottom', 'back'].map((side, index) => ({
-    side,
-    value: faceValues[index],
-  }));
+  const opposite = 7 - value;
+  const remaining = [1, 2, 3, 4, 5, 6].filter(
+    (faceValue) => faceValue !== value && faceValue !== opposite,
+  );
+  const [front = 1, right = 2] = remaining;
+  const visibleFaces = [
+    { side: 'front', value: front },
+    { side: 'right', value: right },
+    { side: 'top', value },
+    { side: 'left', value: 7 - right },
+    { side: 'bottom', value: opposite },
+    { side: 'back', value: 7 - front },
+  ];
 
   return (
     <span className="dice-cube-stage" aria-hidden="true">

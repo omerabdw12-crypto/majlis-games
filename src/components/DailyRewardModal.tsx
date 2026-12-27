@@ -1,9 +1,10 @@
 import { Coins, Gift, Sparkles } from 'lucide-react';
-import { AD_COIN_REWARD, DAILY_REWARD_COINS } from '../types/games';
+import { AD_COIN_REWARD, DAILY_REWARD_STREAK_COINS } from '../types/games';
 import { sfx } from '../utils/sound';
 
 interface DailyRewardModalProps {
   open: boolean;
+  day: number;
   onClaimFree: (coins: number) => void;
   onClaimBonus: (freeCoins: number, bonusCoins: number) => void;
   onRequestBonusAd: (onGranted: (bonusCoins: number) => void) => void;
@@ -12,12 +13,14 @@ interface DailyRewardModalProps {
 
 export function DailyRewardModal({
   open,
+  day,
   onClaimFree,
   onClaimBonus,
   onRequestBonusAd,
   onClose,
 }: DailyRewardModalProps) {
   if (!open) return null;
+  const rewardCoins = DAILY_REWARD_STREAK_COINS[day - 1] ?? DAILY_REWARD_STREAK_COINS[0];
 
   return (
     <div className="fixed inset-0 z-[105] flex items-center justify-center bg-black/72 backdrop-blur-[3px] p-4">
@@ -55,23 +58,44 @@ export function DailyRewardModal({
         <div className="relative z-10 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#072016]/85 border border-[#D4AF37]/40 py-3 px-4">
           <Coins className="h-6 w-6 text-[#F5DC84]" />
           <span className="text-2xl font-extrabold text-[#FFF2B8] tabular-nums">
-            +{DAILY_REWARD_COINS}
+            +{rewardCoins}
           </span>
-          <span className="text-sm font-bold text-[#E8CA68]">كوينز مجاناً</span>
+          <span className="text-sm font-bold text-[#E8CA68]">كوينز · اليوم {day} من ٧</span>
         </div>
 
-        {/* Primary free claim + Optional in-app ad (+50 coins bonus on close) */}
+        <div className="relative z-10 grid w-full grid-cols-7 gap-1" aria-label="تقدم مكافآت الأسبوع">
+          {DAILY_REWARD_STREAK_COINS.map((amount, index) => {
+            const rewardDay = index + 1;
+            const isCurrent = rewardDay === day;
+            return (
+              <div
+                key={rewardDay}
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`flex min-w-0 flex-col items-center rounded-lg border px-0.5 py-1 ${
+                  isCurrent
+                    ? 'border-[#FFF2B8] bg-[#D4AF37]/30 text-[#FFF2B8]'
+                    : 'border-[#D4AF37]/20 bg-[#072016]/75 text-[#B6C5BC]'
+                }`}
+              >
+                <span className="text-[9px] font-bold">{rewardDay}</span>
+                <span className="text-[8px] font-semibold tabular-nums">{amount}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Primary free claim + optional rewarded-video bonus */}
         <div className="relative z-10 flex w-full flex-col gap-2.5 pt-1">
           <button
             type="button"
             onClick={() => {
               sfx.coin();
-              onClaimFree(DAILY_REWARD_COINS);
+              onClaimFree(rewardCoins);
               onClose();
             }}
             className="w-full rounded-xl bg-gradient-to-b from-[#F8E291] to-[#D4AF37] py-3 text-sm font-extrabold text-[#0A2E20] shadow-lg hover:brightness-105 active:scale-[0.98] transition-all"
           >
-            استلام المكافأة (+{DAILY_REWARD_COINS} كوينز)
+            استلام مكافأة اليوم (+{rewardCoins} كوينز)
           </button>
 
           <button
@@ -79,18 +103,18 @@ export function DailyRewardModal({
             onClick={() => {
               sfx.tap();
               onRequestBonusAd((bonusCoins) => {
-                onClaimBonus(DAILY_REWARD_COINS, bonusCoins);
+                onClaimBonus(rewardCoins, bonusCoins);
                 onClose();
               });
             }}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#F5DC84] via-[#D4AF37] to-[#B0861C] px-4 py-3 text-sm font-extrabold text-[#0A2E20] shadow-[0_8px_20px_rgba(212,175,55,0.28)] active:scale-[0.98] transition-transform"
           >
             <Gift className="h-4.5 w-4.5 shrink-0" />
-            <span>مضاعفة المكافأة (+{AD_COIN_REWARD} كوينز)</span>
+            <span>إعلان لمكافأة إضافية (+{AD_COIN_REWARD} كوينز)</span>
           </button>
 
           <span className="text-[10px] font-semibold text-[#9EB3A7]">
-            اختياري: شاهد إعلاناً داخل التطبيق وضاعف مكافأتك اليومية
+            تتصاعد مكافأتك مع تسجيل الدخول حتى اليوم السابع
           </span>
         </div>
       </div>

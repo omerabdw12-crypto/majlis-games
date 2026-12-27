@@ -9,9 +9,11 @@ import {
   Gift,
   HelpCircle,
   Lightbulb,
+  Maximize2,
   MessageCircle,
   Mic,
   MicOff,
+  Minimize2,
   Palette,
   RotateCcw,
   Settings,
@@ -19,6 +21,7 @@ import {
   Trophy,
   Undo2,
   Users,
+  Vibrate,
   Volume2,
   VolumeX,
   X,
@@ -51,6 +54,13 @@ import {
 import { LevelPickerModal } from './LevelPickerModal';
 import { PiecesSheet } from './PiecesSheet';
 import { RulesModal } from './RulesModal';
+import { IsolatedIframeBanner } from './IsolatedIframeBanner';
+import {
+  clearSavedOfflineMatch,
+  loadSavedOfflineMatch,
+  saveOfflineMatch,
+  type PlayerAvatar,
+} from '../utils/storage';
 import { createInitialGameState } from '../games/registry';
 import { applySeegaMove, getSeegaBestMove, type SeegaMove, type SeegaState } from '../games/seega';
 import {
@@ -147,9 +157,11 @@ interface GameScreenProps {
   unlockedSkinIds: string[];
   equippedSkinId: string;
   is3DView: boolean;
-  topBannerVisible?: boolean;
   muted: boolean;
+  hapticsEnabled: boolean;
   tauntMuted?: boolean;
+  playerAvatar: PlayerAvatar;
+  matchStake?: number;
   aiTimerEnabled?: boolean;
   onlineRoom?: ActiveOnlineRoom | null;
   incomingTaunt?: OnlineTauntEvent | null;
@@ -163,6 +175,7 @@ interface GameScreenProps {
   onRequestSkinUnlockAd: (skin: GameSkin) => void;
   onToggle3D: (value: boolean) => void;
   onToggleMute: () => void;
+  onToggleHaptics: () => void;
   onToggleTauntMute?: () => void;
   onBack: () => void;
   onAwardCoins: (amount: number) => void;
@@ -233,9 +246,11 @@ export function GameScreen({
   unlockedSkinIds,
   equippedSkinId,
   is3DView,
-  topBannerVisible = false,
   muted,
+  hapticsEnabled,
   tauntMuted = false,
+  playerAvatar,
+  matchStake = 0,
   aiTimerEnabled = false,
   onlineRoom,
   incomingTaunt,
@@ -248,6 +263,7 @@ export function GameScreen({
   onRequestSkinUnlockAd,
   onToggle3D,
   onToggleMute,
+  onToggleHaptics,
   onToggleTauntMute,
   onBack,
   onAwardCoins,
@@ -285,18 +301,27 @@ export function GameScreen({
     GAME_LEVELS_12[Math.max(0, Math.min(11, selectedLevel - 1))] ?? GAME_LEVELS_12[0];
   const winRewardAmount = usesLevelSystem ? currentLevelInfo.rewardCoins : WIN_COIN_REWARD;
 
+  const [restoredMatch] = useState(() => loadSavedOfflineMatch());
+  const canRestoreMatch = restoredMatch?.gameId === gameId &&
+    restoredMatch.mode === mode &&
+    restoredMatch.ludoPlayerCount === ludoPlayerCount &&
+    restoredMatch.ludoPlayerColor === ludoPlayerColor;
   const [localState, setLocalState] = useState<unknown>(() =>
-    createInitialGameState(gameId, ludoPlayerCount, ludoPlayerColor),
+    canRestoreMatch ? restoredMatch.state : createInitialGameState(gameId, ludoPlayerCount, ludoPlayerColor),
   );
-  const [history, setHistory] = useState<unknown[]>([]);
+  const [history, setHistory] = useState<unknown[]>(() =>
+    canRestoreMatch ? restoredMatch.history : [],
+  );
   const [hint, setHint] = useState<unknown>(null);
   const [piecesOpen, setPiecesOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [gameChromeVisible, setGameChromeVisible] = useState(true);
   const [levelPickerOpen, setLevelPickerOpen] = useState(false);
   const [tauntMenuOpen, setTauntMenuOpen] = useState(false);
   const [outOfHintsOpen, setOutOfHintsOpen] = useState(false);
   const [earnedReward, setEarnedReward] = useState<number>(0);
+  const [earnedStakeReward, setEarnedStakeReward] = useState<number>(0);
   const [doubledThisRound, setDoubledThisRound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tauntBubble, setTauntBubble] = useState<{ text: string; sender?: string; id: number } | null>(null);
@@ -307,6 +332,7 @@ export function GameScreen({
   const [voicePlayingFrom, setVoicePlayingFrom] = useState<string | null>(null);
 
   const recordedRef = useRef(false);
+  const gameConfigRef = useRef(`${gameId}:${mode}:${ludoPlayerCount}:${ludoPlayerColor}`);
   const hintTimerRef = useRef<number | null>(null);
   const tauntTimerRef = useRef<number | null>(null);
   const ludoHopTimerRef = useRef<number | null>(null);
@@ -404,12 +430,16 @@ export function GameScreen({
 
   useEffect(() => {
     if (!isOnline) {
+      const config = `${gameId}:${mode}:${ludoPlayerCount}:${ludoPlayerColor}`;
+      if (gameConfigRef.current === config) return;
+      gameConfigRef.current = config;
       clearLudoHop();
       setLocalState(createInitialGameState(gameId, ludoPlayerCount, ludoPlayerColor));
       setHistory([]);
       clearHint();
       setAiThinking(false);
       setEarnedReward(0);
+      setEarnedStakeReward(0);
       setDoubledThisRound(false);
       setTauntMenuOpen(false);
       recordedRef.current = false;
@@ -419,9 +449,44 @@ export function GameScreen({
   }, [gameId, mode, isOnline, ludoPlayerCount, ludoPlayerColor, clearHint, clearLudoHop]);
 
   useEffect(() => {
+    if (mode === 'online') return;
+    if (snap.winner) {
+      clearSavedOfflineMatch();
+      return;
+    }
+    saveOfflineMatch({
+      gameId,
+      mode,
+      state: localState,
+      history,
+      playerNames,
+      ludoPlayerCount,
+      ludoPlayerColor,
+      difficulty: aiDifficulty,
+      aiTimerEnabled,
+      selectedLevel,
+      stake: matchStake,
+    });
+  }, [
+    gameId,
+    mode,
+    localState,
+    history,
+    playerNames,
+    ludoPlayerCount,
+    ludoPlayerColor,
+    aiDifficulty,
+    aiTimerEnabled,
+    selectedLevel,
+    matchStake,
+    snap.winner,
+  ]);
+
+  useEffect(() => {
     if (isOnline && !snap.winner) {
       recordedRef.current = false;
       setEarnedReward(0);
+      setEarnedStakeReward(0);
       setDoubledThisRound(false);
       clearHint();
     }
@@ -509,20 +574,27 @@ export function GameScreen({
     recordedRef.current = true;
 
     if (snap.winner === 'draw') {
+      setEarnedStakeReward(mode === 'online' ? 0 : matchStake);
       window.setTimeout(() => sfx.draw(), 160);
       onMatchEnd?.(gameId, mode, 'draw');
     } else if (mode === 'local') {
-      window.setTimeout(() => sfx.win(), 160);
-      if ('vibrate' in navigator) navigator.vibrate([35, 35, 65]);
+      setEarnedStakeReward(snap.winner === 1 ? matchStake * 2 : 0);
+      window.setTimeout(() => {
+        if (gameId === 'chess' && (state as ChessState)?.check) sfx.checkmate();
+        sfx.win();
+      }, 160);
       onAwardCoins(WIN_COIN_REWARD);
       setEarnedReward(WIN_COIN_REWARD);
       onMatchEnd?.(gameId, mode, snap.winner === 1 ? 'p1' : 'p2');
     } else {
       const targetWinPlayer = gameId === 'ludo' && mode === 'ai' ? humanLudoPlayer : myPlayer;
       const won = snap.winner === targetWinPlayer;
+      setEarnedStakeReward(won ? matchStake * 2 : 0);
       if (won) {
-        window.setTimeout(() => sfx.win(), 160);
-        if ('vibrate' in navigator) navigator.vibrate([35, 35, 65]);
+        window.setTimeout(() => {
+          if (gameId === 'chess' && (state as ChessState)?.check) sfx.checkmate();
+          sfx.win();
+        }, 160);
         const reward = usesLevelSystem ? currentLevelInfo.rewardCoins : WIN_COIN_REWARD;
         onAwardCoins(reward);
         setEarnedReward(reward);
@@ -542,6 +614,8 @@ export function GameScreen({
     onRoundCompleted?.();
   }, [
     snap.winner,
+    matchStake,
+    state,
     gameId,
     mode,
     myPlayer,
@@ -557,11 +631,12 @@ export function GameScreen({
   ]);
 
   const commitState = useCallback(
-    (next: unknown, soundType: 'move' | 'capture' | 'castle' | 'dice' = 'move') => {
+    (next: unknown, soundType: 'move' | 'capture' | 'castle' | 'dice' | 'crown' = 'move') => {
       if (!next) return;
-      if (soundType === 'capture') sfx.capture();
+      if (soundType === 'capture') sfx.captureForGame(gameId);
       else if (soundType === 'castle') sfx.castle();
       else if (soundType === 'dice') sfx.dice();
+      else if (soundType === 'crown') sfx.crown();
       else sfx.moveForGame(gameId);
       clearHint();
 
@@ -607,11 +682,12 @@ export function GameScreen({
       const runStep = () => {
         const targetProg = steps[stepIndex];
         const isFinalStep = stepIndex >= steps.length - 1;
+        sfx.ludoHop(stepIndex / Math.max(steps.length - 1, 1));
 
         if (isFinalStep) {
           ludoHopTimerRef.current = null;
           if (finalNext.lastMove?.captured) sfx.capture();
-          else sfx.moveForGame('ludo');
+          else if (getLudoTokens(finalNext.tokens, player)[tokenIdx] === 56) sfx.ludoHome();
 
           setLudoHopState(null);
           if (isOnline) {
@@ -633,8 +709,7 @@ export function GameScreen({
           return;
         }
 
-        // Play Move sound and display pawn hop on every intermediate square
-        sfx.moveForGame('ludo');
+        // Display each pawn hop after playing its short pop.
         const updatedPlayerTokens = [...getLudoTokens(baseState.tokens, player)];
         updatedPlayerTokens[tokenIdx] = targetProg;
         const nextTokens = {
@@ -691,6 +766,7 @@ export function GameScreen({
       let next: unknown = null;
       let isCapture = false;
       let isCastle = false;
+      let isCrown = false;
 
       if (gameId === 'seega') {
         const st = localState as SeegaState;
@@ -726,7 +802,12 @@ export function GameScreen({
         const m = pickCheckersLevelMove(st, selectedLevel);
         if (m) {
           isCapture = Boolean(m.captured);
-          next = applyCheckersMove(st, m);
+          const nextCheckers = applyCheckersMove(st, m);
+          isCrown = Boolean(
+            nextCheckers && st.board[m.from[0]][m.from[1]] < 3 &&
+            (nextCheckers.board[m.to[0]][m.to[1]] === 3 || nextCheckers.board[m.to[0]][m.to[1]] === 4),
+          );
+          next = nextCheckers;
         }
       } else if (gameId === 'ludo') {
         const st = localState as LudoState;
@@ -802,8 +883,12 @@ export function GameScreen({
       }
 
       if (next) {
-        if (isCapture) sfx.capture();
+        if (isCapture) {
+          sfx.captureForGame(gameId);
+          if (isCrown) sfx.crown();
+        }
         else if (isCastle) sfx.castle();
+        else if (isCrown) sfx.crown();
         else sfx.moveForGame(gameId);
         setLocalState(next);
       }
@@ -963,6 +1048,7 @@ export function GameScreen({
     clearHint();
     setAiThinking(false);
     setEarnedReward(0);
+    setEarnedStakeReward(0);
     setDoubledThisRound(false);
     recordedRef.current = false;
 
@@ -999,6 +1085,7 @@ export function GameScreen({
     clearLudoHop();
     clearHint();
     setEarnedReward(0);
+    setEarnedStakeReward(0);
     setDoubledThisRound(false);
     recordedRef.current = false;
     setTimeLeft(TURN_TIMER_SECONDS);
@@ -1020,6 +1107,7 @@ export function GameScreen({
     clearLudoHop();
     clearHint();
     setEarnedReward(0);
+    setEarnedStakeReward(0);
     setDoubledThisRound(false);
     recordedRef.current = false;
     setLocalState(createInitialGameState(gameId));
@@ -1161,6 +1249,7 @@ export function GameScreen({
       : mode === 'local' && snap.winner === 2
         ? playerNames[1]?.trim() || meta.player2Label
         : playerNames[0]?.trim() || meta.player1Label;
+  const totalMatchCoins = earnedReward + earnedStakeReward;
 
   const shareVictoryCard = async () => {
     const canvas = document.createElement('canvas');
@@ -1246,17 +1335,20 @@ export function GameScreen({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden select-none ${
-        topBannerVisible ? 'pt-[56px]' : ''
+      className={`game-screen-root fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden select-none ${
+        gameChromeVisible ? '' : 'game-screen-immersive'
       }`}
       style={{
         background:
           'radial-gradient(ellipse 88% 58% at 50% 48%, #074C3E 0%, #032B24 44%, #021716 78%, #010D0E 100%)',
       }}
     >
+      {gameChromeVisible && (
+        <>
+      <IsolatedIframeBanner />
       {/* Top Luxury Wooden Header Plank with Gleaming Gold Bottom Trim */}
       <header
-        className="relative z-40 flex shrink-0 items-center justify-between gap-2 px-3 pt-safe pb-2.5 sm:px-5"
+        className="relative z-40 flex shrink-0 items-center justify-between gap-2 px-2 pb-1 sm:px-4"
         style={{
           backgroundImage: `linear-gradient(180deg, rgba(22, 8, 2, 0.72) 0%, rgba(120, 58, 16, 0.14) 45%, rgba(28, 10, 2, 0.62) 100%), ${WOOD_HEADER_SVG}`,
           backgroundSize: 'cover, 300px 120px',
@@ -1282,7 +1374,7 @@ export function GameScreen({
             setSettingsOpen(true);
           }}
           aria-label="ملف اللاعب والإعدادات"
-          className="relative flex h-13 w-13 shrink-0 items-center justify-center rounded-full p-[3px] shadow-[0_6px_14px_rgba(0,0,0,0.68)] transition-transform active:scale-95 sm:h-14 sm:w-14"
+          className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full p-[3px] shadow-[0_6px_14px_rgba(0,0,0,0.68)] transition-transform active:scale-95 sm:h-11 sm:w-11"
           style={{
             background:
               isOnline && onlineVoice?.micEnabled && onlineVoice.isSpeaking
@@ -1303,7 +1395,7 @@ export function GameScreen({
             </>
           )}
           <span className="relative z-10 flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#1C2A6E] ring-1 ring-[#3F2408]">
-            <PlayerProfileAvatar />
+            <PlayerProfileAvatar avatar={playerAvatar} />
           </span>
           {isOnline && onlineVoice && (
             <span
@@ -1359,7 +1451,7 @@ export function GameScreen({
           }`}
         >
           <h1
-            className="truncate text-base font-extrabold leading-tight sm:text-lg"
+            className="truncate text-sm font-extrabold leading-tight sm:text-base"
             style={{
               color: '#F6D66E',
               textShadow: '0 2px 3px rgba(0, 0, 0, 0.85)',
@@ -1367,7 +1459,7 @@ export function GameScreen({
           >
             {usesLevelSystem ? `المستوى ${currentLevelInfo.level}` : meta.name}
           </h1>
-          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-[12px] font-bold text-[#F5EFE0] leading-tight">
+          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1 text-[11px] font-bold text-[#F5EFE0] leading-tight">
             <span style={{ textShadow: '0 1px 2px rgba(0,0,0,0.85)' }}>
               {usesLevelSystem ? currentLevelInfo.title : turnText}
             </span>
@@ -1379,7 +1471,7 @@ export function GameScreen({
             )}
           </div>
           {usesLevelSystem && !snap.winner && (
-            <span className="mt-0.5 text-[10px] font-semibold text-[#D6C3A5]">
+            <span className="mt-0.5 text-[9px] font-semibold text-[#D6C3A5]">
               {turnText}
             </span>
           )}
@@ -1394,7 +1486,7 @@ export function GameScreen({
           }}
           aria-label="الإعدادات"
           title="الإعدادات"
-          className="relative flex h-13 w-12 shrink-0 items-center justify-center transition-transform active:scale-95 sm:h-14 sm:w-13"
+          className="relative flex h-10 w-10 shrink-0 items-center justify-center transition-transform active:scale-95 sm:h-11 sm:w-11"
         >
           {/* Red shield/ribbon hanging from header top */}
           <span
@@ -1416,7 +1508,7 @@ export function GameScreen({
             }}
           />
           <Settings
-            className="relative z-10 h-6.5 w-6.5 drop-shadow-[0_2px_3px_rgba(0,0,0,0.85)]"
+            className="relative z-10 h-5.5 w-5.5 drop-shadow-[0_2px_3px_rgba(0,0,0,0.85)]"
             style={{ color: '#FFB834' }}
             strokeWidth={2.4}
           />
@@ -1523,17 +1615,48 @@ export function GameScreen({
           )}
         </div>
       )}
+        </>
+      )}
 
       {/* Main game stage with clean clearance above bottom action toolbar and around back arrow */}
       <main
         className={`relative z-10 flex flex-1 min-h-0 w-full items-center justify-center ${
-          gameId === 'chess'
-            ? 'overflow-visible px-2 pt-7 pb-3 sm:px-6 sm:pt-9 sm:pb-4'
-            : gameId === 'ludo'
-              ? 'overflow-hidden px-[2vw] pt-11 pb-2 sm:px-4 sm:pt-12'
-              : 'overflow-hidden px-2 py-2 sm:px-6 sm:py-3'
+          gameChromeVisible
+            ? gameId === 'chess'
+              ? 'overflow-visible px-2 pt-7 pb-3 sm:px-6 sm:pt-9 sm:pb-4'
+              : gameId === 'ludo'
+                ? 'overflow-hidden px-[2vw] pt-11 pb-2 sm:px-4 sm:pt-12'
+                : 'overflow-hidden px-2 py-2 sm:px-6 sm:py-3'
+            : 'overflow-hidden px-1 py-1'
         }`}
       >
+        <button
+          type="button"
+          onClick={() => {
+            sfx.tap();
+            setGameChromeVisible((visible) => !visible);
+          }}
+          aria-label={gameChromeVisible ? 'إخفاء الأشرطة' : 'إظهار الأشرطة'}
+          aria-pressed={!gameChromeVisible}
+          title={gameChromeVisible ? 'ملء الشاشة' : 'إظهار الأشرطة'}
+          className="absolute top-2 left-2 z-40 flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/60 bg-[#071F16]/85 text-[#F5DC84] shadow-[0_3px_10px_rgba(0,0,0,0.6)] transition-transform active:scale-95"
+        >
+          {gameChromeVisible ? <Maximize2 className="h-4 w-4" /> : <Minimize2 className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            sfx.tap();
+            setRulesOpen(true);
+          }}
+          aria-label="قوانين اللعبة"
+          title="قوانين اللعبة"
+          className={`absolute top-2.5 z-40 flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/60 bg-[#071F16]/90 text-[#F5DC84] shadow-[0_3px_10px_rgba(0,0,0,0.6)] ${gameId === 'ludo' ? 'left-24' : 'left-12'}`}
+        >
+          <HelpCircle className="h-4.5 w-4.5" />
+        </button>
+
         <button
           type="button"
           onClick={() => {
@@ -1573,7 +1696,7 @@ export function GameScreen({
         </button>
 
         {/* Compact Ta'rasa button for Ludo (all other 6 games show it in the bottom toolbar) */}
-        {gameId === 'ludo' && (
+        {gameChromeVisible && gameId === 'ludo' && (
           <button
             type="button"
             onClick={() => {
@@ -1582,7 +1705,7 @@ export function GameScreen({
               setTauntMenuOpen((o) => !o);
             }}
             aria-label="إرسال طعرسة"
-            className={`absolute top-2.5 left-3 z-30 flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold shadow-[0_4px_12px_rgba(0,0,0,0.65)] transition-transform active:scale-95 sm:left-5 ${
+            className={`absolute top-2.5 left-12 z-30 flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold shadow-[0_4px_12px_rgba(0,0,0,0.65)] transition-transform active:scale-95 sm:left-14 ${
               tauntMenuOpen
                 ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#1A1002]'
                 : 'border-[#D4AF37]/60 bg-[#3B1E08]/95 text-[#FFE89C] hover:border-[#FFF0A6]'
@@ -1665,8 +1788,14 @@ export function GameScreen({
               hint={hint as CheckersMove | null}
               flipped={isOnline && onlineRoom?.myPlayer === 2}
               onMove={(m) => {
-                const next = applyCheckersMove(state as CheckersState, m);
-                commitState(next, m.captured ? 'capture' : 'move');
+                const current = state as CheckersState;
+                const next = applyCheckersMove(current, m);
+                const promoted = Boolean(
+                  next && current.board[m.from[0]][m.from[1]] < 3 &&
+                  (next.board[m.to[0]][m.to[1]] === 3 || next.board[m.to[0]][m.to[1]] === 4),
+                );
+                if (promoted && m.captured) sfx.capture();
+                commitState(next, promoted ? 'crown' : m.captured ? 'capture' : 'move');
               }}
             />
           )}
@@ -1814,17 +1943,18 @@ export function GameScreen({
       </main>
 
       {/* Chunky 3D Glossy Wooden & Metallic Gold/Bronze Bottom Action Buttons (hidden on Ludo to maximize board) */}
-      {gameId !== 'ludo' && (
-      <footer className="relative z-40 flex shrink-0 items-center justify-center px-3 pb-safe pt-2 pb-3 sm:pt-3 sm:pb-4">
+      {gameChromeVisible && gameId !== 'ludo' && (
+      <footer className="relative z-40 flex shrink-0 items-center justify-center px-3 pb-safe pt-1 pb-1.5">
         <div
           role="toolbar"
           aria-label="أدوات اللعبة"
-          className="flex w-full max-w-[440px] items-start justify-around gap-2 sm:gap-4"
+          className="flex w-full max-w-[440px] items-start justify-around gap-1 sm:gap-2"
         >
           <ActionMedallionButton
             label="البدء من جديد"
             variant="gold"
             onClick={handleRestart}
+            compact
           >
             <RestartGoldIcon />
           </ActionMedallionButton>
@@ -1836,6 +1966,7 @@ export function GameScreen({
               sfx.tap();
               setPiecesOpen(true);
             }}
+            compact
           >
             <BronzeRookIcon />
           </ActionMedallionButton>
@@ -1846,6 +1977,7 @@ export function GameScreen({
               variant={history.length > 0 ? 'gold' : 'bronze'}
               disabled={history.length === 0}
               onClick={handleUndo}
+              compact
             >
               <UndoGoldIcon active={history.length > 0} />
             </ActionMedallionButton>
@@ -1859,6 +1991,7 @@ export function GameScreen({
               else sfx.tap();
               setTauntMenuOpen((o) => !o);
             }}
+            compact
           >
             <MessageCircle
               className="h-7 w-7 drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)]"
@@ -1895,6 +2028,7 @@ export function GameScreen({
                   handleToggleMic();
                 }
               }}
+              compact
             >
               {(onlineVoice ? !onlineVoice.micEnabled : isRecordingMic) ? (
                 <MicOff
@@ -1922,6 +2056,7 @@ export function GameScreen({
             badge={hints}
             disabled={Boolean(snap.winner) || boardDisabled}
             onClick={handleHint}
+            compact
           >
             <GlowingBulbIcon />
           </ActionMedallionButton>
@@ -1978,14 +2113,28 @@ export function GameScreen({
                 onToggleMute();
                 if (muted) sfx.tap();
               }}
+              aria-pressed={!muted}
               className="flex w-full items-center justify-between rounded-xl border border-[#D4AF37]/30 bg-[#0B3123] px-4 py-3 text-sm font-bold text-[#F5EFE0] hover:border-[#F5DC84]/60"
             >
-              <span>الصوت والاهتزاز</span>
+              <span>الأصوات</span>
               {muted ? (
                 <VolumeX className="h-5 w-5 text-[#FCA5A5]" />
               ) : (
                 <Volume2 className="h-5 w-5 text-[#6EE7B7]" />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sfx.tap();
+                onToggleHaptics();
+              }}
+              aria-pressed={hapticsEnabled}
+              className="flex w-full items-center justify-between rounded-xl border border-[#D4AF37]/30 bg-[#0B3123] px-4 py-3 text-sm font-bold text-[#F5EFE0] hover:border-[#F5DC84]/60"
+            >
+              <span>الاهتزاز</span>
+              <Vibrate className={`h-5 w-5 ${hapticsEnabled ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'}`} />
             </button>
 
             {onToggleTauntMute && (
@@ -2216,7 +2365,7 @@ export function GameScreen({
       {snap.winner && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/62 backdrop-blur-[2px] p-4">
           <div className="relative overflow-hidden flex w-full max-w-xs flex-col items-center gap-4 rounded-3xl bg-gradient-to-b from-[#134A35] to-[#0B2D20] border border-[#F5DC84]/60 p-6 text-center shadow-2xl animate-pop-in">
-            {earnedReward > 0 && (
+            {totalMatchCoins > 0 && (
               <div className="pointer-events-none absolute inset-x-0 top-0 h-32 overflow-hidden" aria-hidden="true">
                 {CONFETTI_ITEMS.map((c, idx) => (
                   <span
@@ -2244,12 +2393,10 @@ export function GameScreen({
                   المستوى {currentLevelInfo.level}: {currentLevelInfo.title}
                 </p>
               )}
-              {earnedReward > 0 && (
-                <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37]/20 border border-[#F5DC84]/45 px-4 py-1.5 text-sm font-extrabold text-[#FFF0B3] tabular-nums">
-                  <Coins className="h-4.5 w-4.5 text-[#F5DC84]" />
-                  <span>+{earnedReward} كوينز مكافأة الفوز!</span>
-                </div>
-              )}
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37]/20 border border-[#F5DC84]/45 px-4 py-1.5 text-sm font-extrabold text-[#FFF0B3] tabular-nums">
+                <Coins className="h-4.5 w-4.5 text-[#F5DC84]" />
+                <span>الكوينز المكتسبة: +{totalMatchCoins}</span>
+              </div>
             </div>
 
             <div className="relative z-10 flex w-full flex-col gap-2.5 pt-1">
@@ -2299,7 +2446,7 @@ export function GameScreen({
                 onClick={handleRestart}
                 className="w-full rounded-xl bg-[#D4AF37] py-3 text-sm font-extrabold text-[#0A2E20] hover:bg-[#E8CA68] transition-colors"
               >
-                إعادة اللعب
+                العب مرة أخرى
               </button>
               <button
                 type="button"
@@ -2325,6 +2472,7 @@ function ActionMedallionButton({
   variant,
   badge,
   disabled = false,
+  compact = false,
   onClick,
   children,
 }: {
@@ -2332,6 +2480,7 @@ function ActionMedallionButton({
   variant: 'gold' | 'bronze' | 'urgent';
   badge?: number;
   disabled?: boolean;
+  compact?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -2378,12 +2527,16 @@ function ActionMedallionButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`group flex flex-col items-center gap-1.5 focus-visible:outline-none transition-transform active:scale-95 ${
+      className={`group flex flex-col items-center ${
+        compact ? 'gap-0.5' : 'gap-1.5'
+      } focus-visible:outline-none transition-transform active:scale-95 ${
         disabled ? 'opacity-65 cursor-not-allowed active:scale-100' : ''
       }`}
     >
       <span
-        className="relative flex h-[62px] w-[62px] items-center justify-center rounded-full p-[3.5px] sm:h-[68px] sm:w-[68px]"
+        className={`relative flex items-center justify-center rounded-full p-[3.5px] ${
+          compact ? 'h-11 w-11 sm:h-[50px] sm:w-[50px]' : 'h-[62px] w-[62px] sm:h-[68px] sm:w-[68px]'
+        }`}
         style={outerRingStyle}
       >
         <span
@@ -2402,7 +2555,9 @@ function ActionMedallionButton({
         )}
       </span>
       <span
-        className="text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap"
+        className={`font-bold leading-none whitespace-nowrap ${
+          compact ? 'text-[9px] sm:text-[10px]' : 'text-[11px] sm:text-[12px]'
+        }`}
         style={{
           color: variant === 'gold' ? '#F5EFE0' : '#C9C0AD',
           textShadow: '0 2px 3px rgba(0, 0, 0, 0.85)',
@@ -2415,47 +2570,8 @@ function ActionMedallionButton({
 }
 
 /** 100% offline 3D embedded SVG avatar emblem inside top-right gold frame */
-function PlayerProfileAvatar() {
-  return (
-    <svg viewBox="0 0 64 64" className="h-full w-full" aria-hidden="true">
-      <defs>
-        <radialGradient id="avBg" cx="50%" cy="32%" r="72%">
-          <stop offset="0%" stopColor="#4F7DFF" />
-          <stop offset="55%" stopColor="#263B96" />
-          <stop offset="100%" stopColor="#121B4B" />
-        </radialGradient>
-        <linearGradient id="avSuit" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#475569" />
-          <stop offset="100%" stopColor="#1E293B" />
-        </linearGradient>
-        <linearGradient id="avSkin" x1="30%" y1="10%" x2="80%" y2="90%">
-          <stop offset="0%" stopColor="#FDE2C4" />
-          <stop offset="65%" stopColor="#E4B084" />
-          <stop offset="100%" stopColor="#BD8256" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" fill="url(#avBg)" />
-      {/* Shoulders & blazer */}
-      <path d="M 8 64 C 10 47, 20 42, 32 42 C 44 42, 54 47, 56 64 Z" fill="url(#avSuit)" />
-      <path d="M 27 42 L 32 58 L 37 42 Z" fill="#F8FAFC" />
-      <path d="M 30.5 46 L 33.5 46 L 32.8 58 L 31.2 58 Z" fill="#D4AF37" />
-      {/* Neck */}
-      <rect x="27" y="34" width="10" height="10" rx="4" fill="#D59A6C" />
-      {/* Head */}
-      <ellipse cx="32" cy="26" rx="11.5" ry="13" fill="url(#avSkin)" />
-      {/* Styled hair */}
-      <path
-        d="M 20 25 C 19 14, 26 9, 34 10 C 42 10.5, 45 16, 44 24 C 41 18, 36 16, 29 17 C 24 18, 21.5 21, 20 25 Z"
-        fill="#3B2314"
-      />
-      {/* Glasses */}
-      <rect x="23" y="23.5" width="7.2" height="5" rx="1.6" fill="#0F172A" fillOpacity="0.35" stroke="#1E293B" strokeWidth="1.5" />
-      <rect x="33.8" y="23.5" width="7.2" height="5" rx="1.6" fill="#0F172A" fillOpacity="0.35" stroke="#1E293B" strokeWidth="1.5" />
-      <line x1="30.2" y1="25.5" x2="33.8" y2="25.5" stroke="#1E293B" strokeWidth="1.4" />
-      {/* Confident subtle smile */}
-      <path d="M 28.5 33 Q 32 35.5 35.5 33" fill="none" stroke="#8C4F30" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
+function PlayerProfileAvatar({ avatar }: { avatar: PlayerAvatar }) {
+  return <span className="text-[22px] leading-none" aria-hidden="true">{avatar}</span>;
 }
 
 /** Chunky 3D glowing golden lightbulb for Hint medallion */
