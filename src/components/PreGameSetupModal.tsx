@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Coins, Cpu, Globe, Play, Users, X } from 'lucide-react';
+import { ArrowRight, Check, Coins, Cpu, Globe,Lock, Play, Users, X } from 'lucide-react';
 import {
   GAME_LEVELS_12,
   GAMES_MAP,
@@ -11,6 +11,7 @@ import {
 import { getLudoActivePlayers, type LudoPlayerNum } from '../games/ludo';
 import { sfx } from '../utils/sound';
 import { GameEmblem } from './icons/GameEmblems';
+import { loadCompletedLevels } from '../utils/storage';
 
 interface PreGameSetupModalProps {
   gameId: GameId | null;
@@ -443,41 +444,58 @@ export function PreGameSetupModal({
           )}
 
           {/* Choose one of the twelve AI levels. Selecting a level advances to match setup. */}
-          {step === 'ai' && (
-            <div className="flex flex-col gap-3 px-5 pb-6 pt-2">
-              <p className="text-center text-xs font-bold text-[#C2D4CA]">
-                من المستوى 1: مبتدئ إلى المستوى 12: المعلم الكبير
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                {GAME_LEVELS_12.map((lv) => (
-                  <button
-                    key={lv.level}
-                    type="button"
-                    onClick={() => {
-                      sfx.tap();
-                      setSelectedLevel(lv.level);
-                      setStep('ai-settings');
-                    }}
-                    aria-label={`اختيار المستوى ${lv.level}: ${lv.title}`}
-                    className={`flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-all active:scale-95 ${
-                      selectedLevel === lv.level
-                        ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#0A2E20]'
-                        : 'border-[#D4AF37]/30 bg-[#0E3627] text-[#F5EFE0] hover:border-[#D4AF37]/75'
-                    }`}
-                  >
-                    <span className="text-xs font-black tabular-nums">المستوى {lv.level}</span>
-                    <span
-                      className={`text-[10px] font-bold ${
-                        selectedLevel === lv.level ? 'text-[#0A2E20]' : 'text-[#F5DC84]'
-                      }`}
-                    >
-                      {lv.title}
-                    </span>
-                  </button>
-                ))}
+                    {step === 'ai' && (() => {
+            const completedSet = new Set(loadCompletedLevels(gameId));
+            return (
+              <div className="flex flex-col gap-3 px-5 pb-6 pt-2">
+                <p className="text-center text-xs font-bold text-[#C2D4CA]">
+                  أكمل كل مستوى لفتح المستوى الذي يليه (1 - 12)
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {GAME_LEVELS_12.map((lv) => {
+                    const done = completedSet.has(lv.level);
+                    const unlocked = lv.level === 1 || done || completedSet.has(lv.level - 1);
+                    return (
+                      <button
+                        key={lv.level}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          if (!unlocked) return;
+                          sfx.tap();
+                          setSelectedLevel(lv.level);
+                          setStep('ai-settings');
+                        }}
+                        aria-label={`اختيار المستوى ${lv.level}: ${lv.title}`}
+                        className={`relative flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-all ${
+                          !unlocked
+                            ? 'border-white/10 bg-[#071E15] text-[#6E7E75] cursor-not-allowed opacity-75'
+                            : selectedLevel === lv.level
+                              ? 'border-[#FFF0A6] bg-[#D4AF37] text-[#0A2E20] active:scale-95'
+                              : 'border-[#D4AF37]/30 bg-[#0E3627] text-[#F5EFE0] hover:border-[#D4AF37]/75 active:scale-95'
+                        }`}
+                      >
+                        <span className="text-xs font-black tabular-nums">المستوى {lv.level}</span>
+                        {!unlocked && <Lock className="h-3.5 w-3.5 text-[#8A9A91]" />}
+                        <span
+                          className={`text-[10px] font-bold ${
+                            !unlocked
+                              ? 'text-[#7A8A81]'
+                              : selectedLevel === lv.level
+                                ? 'text-[#0A2E20]'
+                                : 'text-[#F5DC84]'
+                          }`}
+                        >
+                          {lv.title}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+          
 
           {/* Set color/theme, then launch directly into the selected level. */}
           {step === 'ai-settings' && (
