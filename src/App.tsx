@@ -280,6 +280,8 @@ export default function App() {
     };
 
     window.addEventListener('popstate', onPopState);
+        document.addEventListener('backbutton', onPopState, false);
+    
     return () => {
       window.removeEventListener('popstate', onPopState);
       if (exitToastTimerRef.current !== null) {
